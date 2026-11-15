@@ -77,7 +77,7 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _distance = Distance();
 
   final MapController _mapController = MapController();
@@ -103,6 +103,35 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Timer? _followResume;
   static const _followResumeDelay = Duration(seconds: 5);
   static const _puckScreenOffset = Offset(0, 118);
+
+  // The tile proxy serves the same OSM raster for light and dark, so the app
+  // restyles it: a calmer, slightly desaturated look by day and a real night
+  // palette (inverted, blue-tinted) by night.
+  static const List<double> _softTileMatrix = [
+    0.86, 0.12, 0.02, 0, 6, //
+    0.05, 0.93, 0.02, 0, 6,
+    0.05, 0.12, 0.83, 0, 10,
+    0, 0, 0, 1, 0,
+  ];
+  static const List<double> _nightTileMatrix = [
+    -0.62, 0, 0, 0, 200, //
+    0, -0.62, 0, 0, 205,
+    0, 0, -0.58, 0, 228,
+    0, 0, 0, 1, 0,
+  ];
+
+  // Smooth course-up camera: glide between GPS fixes instead of jumping.
+  late final AnimationController _camAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 650),
+  )..addListener(_onCamTick);
+  LatLng? _animFrom;
+  LatLng? _animTo;
+  double _animFromBearing = 0;
+  double _animToBearing = 0;
+  double _animZoom = 16;
+  LatLng? _animCur;
+  double _animCurBearing = 0;
 
   @override
   void initState() {
@@ -282,6 +311,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   @override
   void dispose() {
+    _camAnim.dispose();
     _cancelNorthUpPeek();
     _cancelFollowResume();
     WidgetsBinding.instance.removeObserver(this);
@@ -352,6 +382,40 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
+  void _glideCourseUp(LatLng target, double zoom, double bearing) {
+    final from = _animCur ?? target;
+    final fromBearing =
+        _animCur == null ? bearing : _animCurBearing;
+    // Large jumps (first fix, recenter, teleport) snap instead of gliding.
+    final jump = _distance(from, target) > 120;
+    _animFrom = jump ? target : from;
+    _animTo = target;
+    _animFromBearing = jump ? bearing : fromBearing;
+    _animToBearing = bearing;
+    _animZoom = zoom;
+    _camAnim.forward(from: 0);
+  }
+
+  void _onCamTick() {
+    final a = _animFrom, b = _animTo;
+    if (a == null || b == null || !_mapReady) return;
+    final t = Curves.easeOutCubic.transform(_camAnim.value);
+    final pos = LatLng(
+      a.latitude + (b.latitude - a.latitude) * t,
+      a.longitude + (b.longitude - a.longitude) * t,
+    );
+    var diff = _animToBearing - _animFromBearing;
+    if (diff > 180) diff -= 360;
+    if (diff < -180) diff += 360;
+    final bearing = ((_animFromBearing + diff * t) % 360 + 360) % 360;
+    _animCur = pos;
+    _animCurBearing = bearing;
+    _withProgrammaticCamera(() {
+      _mapController.moveAndRotate(pos, _animZoom, bearing);
+      _mapController.move(pos, _animZoom, offset: _puckScreenOffset);
+    });
+  }
+
   void _moveToUser(
     double lat,
     double lon, {
@@ -386,14 +450,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
         // Rotate around the puck first, then offset so the road ahead
         // fills the screen. Re-assert rotation so a following move()
         // cannot leave the camera north-up.
-        _mapController.moveAndRotate(target, z, bearing);
-        _mapController.move(target, z, offset: _puckScreenOffset);
-        if (headingDeltaDeg(_mapController.camera.rotation, bearing) > 0.2) {
-          _mapController.rotate(bearing);
-        }
-        _lastAutoRotation = _mapController.camera.rotation;
+        _glideCourseUp(target, z, bearing);
         return;
       }
+      _animCur = null;
       if (!_headingUp && _mapController.camera.rotation.abs() > 0.4) {
         _mapController.rotate(0);
         _lastAutoRotation = 0;
@@ -766,6 +826,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     : AppConstants.osmTileUrlLight,
                 userAgentPackageName: 'com.milieualert.app',
                 maxNativeZoom: 19,
+                tileBuilder: (context, tileWidget, tile) => ColorFiltered(
+                  colorFilter: ColorFilter.matrix(
+                    isDark ? _nightTileMatrix : _softTileMatrix,
+                  ),
+                  child: tileWidget,
+                ),
               ),
               zonesAsync.when(
                 data: (zones) => PolygonLayer(
@@ -1252,7 +1318,10 @@ class _LivePuckLayer extends ConsumerWidget {
               width: 40,
               height: 40,
               rotate: true,
-              child: LocationPuck(heading: headingUp ? 0 : fix.heading),
+              child: LocationPuck(
+                heading: headingUp ? 0 : fix.heading,
+                car: headingUp,
+              ),
             ),
           ],
         );

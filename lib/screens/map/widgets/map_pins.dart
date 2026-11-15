@@ -7,13 +7,25 @@ import '../../../models/navigation_models.dart';
 import '../../../models/poi_category.dart';
 
 class LocationPuck extends StatelessWidget {
-  const LocationPuck({super.key, this.heading});
+  const LocationPuck({super.key, this.heading, this.car = false});
 
   final double? heading;
+
+  /// Draw a top-down car instead of the blue dot (used while navigating).
+  final bool car;
 
   @override
   Widget build(BuildContext context) {
     final deg = heading;
+    if (car) {
+      final carWidget = SizedBox(
+        width: 40,
+        height: 40,
+        child: CustomPaint(painter: _CarPainter()),
+      );
+      if (deg == null || deg < 0 || deg > 360 || deg == 0) return carWidget;
+      return Transform.rotate(angle: deg * math.pi / 180, child: carWidget);
+    }
     final rotate = deg != null && deg >= 0 && deg <= 360;
     final puck = SizedBox(
       width: 36,
@@ -53,6 +65,81 @@ class LocationPuck extends StatelessWidget {
       child: puck,
     );
   }
+}
+
+/// Simple top-down car: shadow, body, glass and roof, pointing up.
+class _CarPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final cx = w / 2;
+    final bodyW = w * 0.46, bodyH = h * 0.86;
+    final body = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(cx, h / 2), width: bodyW, height: bodyH),
+      Radius.circular(bodyW * 0.42),
+    );
+    canvas.drawRRect(
+      body.shift(const Offset(1.5, 2.5)),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    // Wheels
+    final wheel = Paint()..color = const Color(0xFF1C1C1E);
+    for (final dy in [h * 0.28, h * 0.74]) {
+      for (final dx in [cx - bodyW / 2 - 1, cx + bodyW / 2 + 1]) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: Offset(dx, dy), width: 3.2, height: h * 0.16),
+            const Radius.circular(1.5),
+          ),
+          wheel,
+        );
+      }
+    }
+    canvas.drawRRect(body, Paint()..color = MapsColors.route);
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = Colors.white,
+    );
+    // Windshield, roof, rear window
+    final glass = Paint()..color = const Color(0xFF0B1B33).withValues(alpha: 0.85);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, h * 0.34), width: bodyW * 0.74, height: h * 0.16),
+        const Radius.circular(3),
+      ),
+      glass,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, h * 0.52), width: bodyW * 0.7, height: h * 0.18),
+        const Radius.circular(3),
+      ),
+      Paint()..color = Colors.white.withValues(alpha: 0.22),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, h * 0.7), width: bodyW * 0.66, height: h * 0.1),
+        const Radius.circular(3),
+      ),
+      glass,
+    );
+    // Headlights
+    final light = Paint()..color = const Color(0xFFFFE9A8);
+    canvas.drawCircle(Offset(cx - bodyW * 0.26, h * 0.1), 1.6, light);
+    canvas.drawCircle(Offset(cx + bodyW * 0.26, h * 0.1), 1.6, light);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _PuckConePainter extends CustomPainter {
