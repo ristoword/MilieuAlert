@@ -26,6 +26,7 @@ import '../../providers/navigation_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/voice_guidance_provider.dart';
 import '../../providers/wake_lock_provider.dart';
+import '../../providers/zone_event_provider.dart';
 import '../../providers/zone_provider.dart';
 import '../../providers/entitlement_provider.dart';
 import '../../core/widgets/paywall.dart';
@@ -305,7 +306,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             36,
             120,
             36,
-            _trayExpanded ? 240 : 140,
+            _trayExpanded ? 240 : 90,
           ),
           maxZoom: 15,
         ),
@@ -1372,8 +1373,12 @@ class _LiveAlertHost extends ConsumerWidget {
   final VoidCallback onOpenAi;
   final bool premium;
 
+  /// Banner for approaching a zone, or being inside with a vehicle that is NOT
+  /// allowed. "Inside and allowed" is announced only through zone events.
   bool _zoneAlertActive(ZoneProximity? zone) =>
-      zone != null && zone.status != ZoneStatus.safe;
+      zone != null &&
+      zone.status != ZoneStatus.safe &&
+      !(zone.status == ZoneStatus.inside && zone.isVehicleAllowed != false);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1434,6 +1439,15 @@ class _LiveAlertHost extends ConsumerWidget {
     required HazardStrings crowdL10n,
   }) {
     final out = <TransientAlert>[];
+    final zoneEvent = ref.watch(zoneEventProvider);
+    if (zoneEvent != null &&
+        DateTime.now().difference(zoneEvent.at) < const Duration(seconds: 10)) {
+      out.add(TransientAlert(
+        id: 'zoneevt:${zoneEvent.seq}',
+        priority: zoneEvent.allowed ? 96 : 111,
+        child: ZoneEventBanner(event: zoneEvent),
+      ));
+    }
     if (_zoneAlertActive(zone)) {
       final unauthorized = zone!.isVehicleAllowed == false;
       out.add(TransientAlert(

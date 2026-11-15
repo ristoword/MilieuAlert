@@ -37,6 +37,17 @@ class AppleEtaTray extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!expanded) {
+      // Hidden-by-default: a tiny pill instead of a full-width sheet, so the
+      // map stays visible. Tap to open the full tray.
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: MapsGlass(
+          radius: 22,
+          child: _collapsed(context),
+        ),
+      );
+    }
     return GestureDetector(
       onVerticalDragEnd: (details) {
         final v = details.velocity.pixelsPerSecond.dy;
@@ -52,7 +63,7 @@ class AppleEtaTray extends StatelessWidget {
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           alignment: Alignment.bottomCenter,
-          child: expanded ? _expanded(context) : _collapsed(context),
+          child: _expanded(context),
         ),
       ),
     );
@@ -79,54 +90,28 @@ class AppleEtaTray extends StatelessWidget {
     final ink = isDark ? Colors.white : MapsColors.ink;
 
     return InkWell(
+      borderRadius: BorderRadius.circular(22),
       onTap: () => onToggleExpanded(true),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 12, 12),
-        child: Column(
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _handle(),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        formatEtaClock(remainingS),
-                        style: GoogleFonts.inter(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.8,
-                          height: 1.05,
-                          color: ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${formatDuration(remainingS)}  ·  ${formatDistance(remainingM)}',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.65)
-                              : MapsColors.inkMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (nav.mode.isCar) ...[
-                  LiveSpeedChip(
-                    speedKmh: live?.speedKmh,
-                    limitKmh: live?.speedLimitKmh,
-                    speeding: live?.speeding == true,
-                    compact: true,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                _EndButton(onStop: onStop),
-              ],
+            Text(
+              '${formatEtaClock(remainingS)}  ·  ${formatDuration(remainingS)}  ·  ${formatDistance(remainingM)}',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: ink,
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: l10nOf(context).endNav,
+              onPressed: onStop,
+              icon: const Icon(Icons.close_rounded,
+                  color: MapsColors.endRed, size: 20),
             ),
           ],
         ),

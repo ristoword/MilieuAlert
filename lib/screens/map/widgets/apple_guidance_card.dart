@@ -139,75 +139,62 @@ class AppleGuidanceCard extends StatelessWidget {
             ? Icons.directions_walk_rounded
             : mapsTurnIcon(step);
 
+    // Compact Apple-Maps-like banner: big turn arrow + distance on the left,
+    // one line with the maneuver/street, small speed chip on the right.
+    final ink = isDark ? Colors.white : MapsColors.ink;
+    final instruction = street.isNotEmpty ? '$action · $street' : action;
     return MapsGlass(
-      radius: 20,
+      radius: 16,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: MapsColors.route.withValues(alpha: isDark ? 0.22 : 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Icon(
-                    icon,
-                    color: MapsColors.route,
-                    size: 32,
-                  ),
+                Icon(
+                  icon,
+                  color: MapsColors.route,
+                  size: 38,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         dist,
                         style: GoogleFonts.inter(
-                          fontSize: 26,
+                          fontSize: 21,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: -0.6,
+                          letterSpacing: -0.5,
                           height: 1.05,
-                          color: isDark ? Colors.white : MapsColors.ink,
+                          color: ink,
                         ),
                       ),
-                      const SizedBox(height: 2),
                       Text(
-                        action,
-                        maxLines: 2,
+                        instruction,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
-                          fontSize: 15,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : MapsColors.ink,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.75)
+                              : MapsColors.inkMuted,
                         ),
                       ),
-                      if (street.isNotEmpty)
-                        Text(
-                          street,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.6)
-                                : MapsColors.inkMuted,
-                          ),
-                        ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 if (nav.mode.isCar)
                   LiveSpeedChip(
                     speedKmh: live?.speedKmh,
                     limitKmh: live?.speedLimitKmh,
                     speeding: live?.speeding == true,
+                    compact: true,
                   ),
               ],
             ),

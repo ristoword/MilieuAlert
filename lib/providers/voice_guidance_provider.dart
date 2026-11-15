@@ -10,6 +10,7 @@ import 'hazard_provider.dart';
 import 'location_provider.dart';
 import 'navigation_provider.dart';
 import 'settings_provider.dart';
+import 'zone_event_provider.dart';
 
 final ttsServiceProvider = Provider<TtsService>((ref) {
   final tts = TtsService();
@@ -25,6 +26,7 @@ final voiceGuidanceProvider = Provider<VoiceGuidance>((ref) {
   ref.listen<LocationState>(locationProvider, guidance.onLocation);
   ref.listen<HazardState>(hazardProvider, guidance.onHazards);
   ref.listen<NavigationState>(navigationProvider, guidance.onNavigation);
+  ref.listen<ZoneEvent?>(zoneEventProvider, guidance.onZoneEvent);
   ref.onDispose(guidance.dispose);
   return guidance;
 });
@@ -207,8 +209,55 @@ class VoiceGuidance {
     _speak(key, text, critical: bucket == 'now', skipCooldown: true);
   }
 
+  void onZoneEvent(ZoneEvent? prev, ZoneEvent? next) {
+    if (next == null || next.seq == prev?.seq) return;
+    final name = next.zoneName;
+    final String text;
+    switch (next.kind) {
+      case ZoneEventKind.entered:
+        text = next.allowed
+            ? _t(
+                it: 'Sei entrato in $name. Veicolo autorizzato',
+                nl: 'Je bent $name binnengereden. Voertuig toegestaan',
+                en: 'You entered $name. Vehicle allowed',
+              )
+            : _t(
+                it: 'Attenzione. Sei entrato in $name. Veicolo non autorizzato',
+                nl: 'Let op. Je bent $name binnengereden. Voertuig niet toegestaan',
+                en: 'Warning. You entered $name. Vehicle not allowed',
+              );
+      case ZoneEventKind.dwell:
+        text = _t(
+          it: 'Sei fermo in $name da più di 2 minuti',
+          nl: 'Je staat al meer dan 2 minuten stil in $name',
+          en: 'You have been stopped in $name for over 2 minutes',
+        );
+      case ZoneEventKind.exited:
+        text = _t(
+          it: 'Sei uscito da $name',
+          nl: 'Je hebt $name verlaten',
+          en: 'You left $name',
+        );
+    }
+    _speak(
+      'zone-${next.seq}',
+      text,
+      critical: !next.allowed && next.kind != ZoneEventKind.exited,
+      skipCooldown: true,
+    );
+  }
+
   void _maybeSpeakLez(ZoneProximity? prev, ZoneProximity? next) {
     if (next == null || next.status == ZoneStatus.safe) {
+      if (_activeLezTrackerId != null) {
+        _clearProximityTracker(_activeLezTrackerId!);
+        _activeLezTrackerId = null;
+      }
+      return;
+    }
+    // Inside-zone speech is event based (enter / stopped 2 min / exit), see
+    // onZoneEvent. Only the "approaching" countdown is handled here.
+    if (next.status != ZoneStatus.approaching) {
       if (_activeLezTrackerId != null) {
         _clearProximityTracker(_activeLezTrackerId!);
         _activeLezTrackerId = null;

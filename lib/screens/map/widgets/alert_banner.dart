@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme.dart';
 import '../../../l10n/l10n_ext.dart';
 import '../../../models/zone_status.dart';
+import '../../../providers/zone_event_provider.dart';
 
 class AlertBanner extends StatelessWidget {
   final ZoneProximity? proximity;
@@ -108,6 +109,77 @@ class AlertBanner extends StatelessWidget {
                 icon: Icon(Icons.auto_awesome, color: color, size: 18),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Slim one-line banner for zone events (entered / stopped 2 min / left).
+class ZoneEventBanner extends StatelessWidget {
+  const ZoneEventBanner({super.key, required this.event});
+
+  final ZoneEvent event;
+
+  String _text(String lang) {
+    final n = event.zoneName;
+    String pick(String it, String nl, String en) =>
+        lang == 'it' ? it : (lang == 'nl' ? nl : en);
+    switch (event.kind) {
+      case ZoneEventKind.entered:
+        return event.allowed
+            ? pick('Sei in $n · veicolo autorizzato',
+                'In $n · voertuig toegestaan', 'In $n · vehicle allowed')
+            : pick('Sei in $n · veicolo NON autorizzato',
+                'In $n · voertuig NIET toegestaan', 'In $n · vehicle NOT allowed');
+      case ZoneEventKind.dwell:
+        return pick('Fermo in $n da oltre 2 minuti',
+            'Al 2+ minuten stil in $n', 'Stopped in $n for 2+ minutes');
+      case ZoneEventKind.exited:
+        return pick('Sei uscito da $n', 'Je hebt $n verlaten', 'You left $n');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = !event.allowed && event.kind != ZoneEventKind.exited
+        ? MapsColors.endRed
+        : (event.kind == ZoneEventKind.dwell
+            ? MapsColors.lezOnRouteBorder
+            : MapsColors.accent);
+    final lang = Localizations.localeOf(context).languageCode;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: MapsGlass(
+        radius: 18,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                event.kind == ZoneEventKind.exited
+                    ? Icons.logout_rounded
+                    : Icons.shield_outlined,
+                color: color,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _text(lang),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : MapsColors.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
