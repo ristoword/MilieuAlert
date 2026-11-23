@@ -241,9 +241,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   double _bearingMaxStepDeg(double? speedMps) {
     final kmh = (speedMps ?? 0) * 3.6;
-    if (kmh < kCourseUpHoldBelowKmh) return 2;
-    if (kmh < kMinGpsSpeedForCourseHeadingKmh) return 8;
-    return 14;
+    if (kmh < kCourseUpHoldBelowKmh) return 25;
+    if (kmh < kMinGpsSpeedForCourseHeadingKmh) return 30;
+    return 45;
   }
 
   bool _wantsCourseUp(NavigationState nav) {
@@ -411,7 +411,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _animCur = pos;
     _animCurBearing = bearing;
     _withProgrammaticCamera(() {
-      _mapController.moveAndRotate(pos, _animZoom, bearing);
+      _mapController.moveAndRotate(pos, _animZoom, (360 - bearing) % 360);
       _mapController.move(pos, _animZoom, offset: _puckScreenOffset);
     });
   }
@@ -439,11 +439,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
           headingHint: headingHint,
           speedMps: speedMps,
         );
-        bearing ??= _lastRouteBearing ?? _lastAutoRotation;
+        // Map rotation is clockwise-positive: the course that sits at the top
+        // of the screen is the NEGATIVE of the camera rotation.
+        final prevCourse = ((-_lastAutoRotation) % 360 + 360) % 360;
+        bearing ??= _lastRouteBearing ?? prevCourse;
         _lastRouteBearing = bearing;
         bearing = smoothCourseUpBearing(
           bearing,
-          _lastAutoRotation,
+          prevCourse,
           maxStepDeg: _bearingMaxStepDeg(speedMps),
         );
         bearing = (bearing % 360 + 360) % 360;

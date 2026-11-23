@@ -1570,7 +1570,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
       var limitDist = double.infinity;
       for (final p in state.limits) {
         final d = haversineMeters(lat, lon, p.lat, p.lon);
-        if (d < limitDist && d < 180) {
+        if (d < limitDist && d < 30) {
           limitDist = d;
           limit = p.maxspeed;
         }

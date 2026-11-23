@@ -198,7 +198,11 @@ class AppleGuidanceCard extends StatelessWidget {
                   ),
               ],
             ),
-            if (lanes.isNotEmpty) LaneGuidanceRow(lanes: lanes),
+            if (lanes.isNotEmpty)
+              LaneGuidanceRow(
+                lanes: lanes,
+                maneuverModifier: step?.modifier ?? '',
+              ),
           ],
         ),
       ),

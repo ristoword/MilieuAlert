@@ -474,7 +474,7 @@ void main() {
       ),
       closeTo(90, 10),
     );
-    // Stopped at the light: keep the last bearing instead of spinning.
+    // Stopped after the turn with a stale north bearing: align to the street.
     expect(
       courseUpBearing(
         lat: northEnd,
@@ -483,7 +483,18 @@ void main() {
         lastRouteBearing: 0,
         route: bent,
       ),
-      0,
+      closeTo(90, 10),
+    );
+    // Stopped at the light on a straight street: keep the last bearing.
+    expect(
+      courseUpBearing(
+        lat: startLat + 40 / mPerDeg,
+        lon: lon,
+        speedMps: 0.3,
+        lastRouteBearing: 4,
+        route: bent,
+      ),
+      4,
     );
   });
 

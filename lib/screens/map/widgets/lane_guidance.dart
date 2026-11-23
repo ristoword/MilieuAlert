@@ -12,10 +12,14 @@ class LaneGuidanceRow extends StatelessWidget {
     super.key,
     required this.lanes,
     this.compact = false,
+    this.maneuverModifier = '',
   });
 
   final List<NavLane> lanes;
   final bool compact;
+  /// Step modifier ("left", "slight right"…), used to light the right arrow
+  /// when OSRM does not say which indication of a lane is the valid one.
+  final String maneuverModifier;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +46,9 @@ class LaneGuidanceRow extends StatelessWidget {
                 child: CustomPaint(
                   painter: _LaneArrowPainter(
                     indications: lanes[i].indications,
+                    highlight: lanes[i].valid
+                        ? (lanes[i].validIndication ?? maneuverModifier)
+                        : '',
                     color: (!hasValid || lanes[i].valid) ? lit : dim,
                     emphasis: !hasValid || lanes[i].valid,
                   ),
@@ -60,23 +67,47 @@ class _LaneArrowPainter extends CustomPainter {
     required this.indications,
     required this.color,
     required this.emphasis,
+    this.highlight = '',
   });
 
   final List<String> indications;
   final Color color;
   final bool emphasis;
+  /// Indication that follows the route; the other arrows of the same lane are
+  /// drawn faint so a multi-arrow lane reads as one clear choice.
+  final String highlight;
+
+  bool _sameSide(String a, String b) {
+    final x = a.toLowerCase();
+    final y = b.toLowerCase();
+    if (x.contains('uturn') || y.contains('uturn')) {
+      return x.contains('uturn') && y.contains('uturn');
+    }
+    if (x.contains('left') != y.contains('left')) return false;
+    if (x.contains('right') != y.contains('right')) return false;
+    return true;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = emphasis ? 3.2 : 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-
     final dirs = indications.isEmpty ? const ['straight'] : indications;
-    for (final dir in dirs) {
+    final hasMatch = dirs.length > 1 &&
+        highlight.isNotEmpty &&
+        dirs.any((d) => _sameSide(d, highlight));
+    // Faint arrows first, the followed one last so it stays on top.
+    final ordered = [...dirs]..sort((a, b) {
+        final am = hasMatch && _sameSide(a, highlight) ? 1 : 0;
+        final bm = hasMatch && _sameSide(b, highlight) ? 1 : 0;
+        return am.compareTo(bm);
+      });
+    for (final dir in ordered) {
+      final isFollowed = !hasMatch || _sameSide(dir, highlight);
+      final paint = Paint()
+        ..color = isFollowed ? color : color.withValues(alpha: 0.32)
+        ..strokeWidth = emphasis && isFollowed ? 3.2 : 2.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
       _paintIndication(canvas, size, dir, paint);
     }
   }
@@ -147,6 +178,7 @@ class _LaneArrowPainter extends CustomPainter {
   bool shouldRepaint(covariant _LaneArrowPainter oldDelegate) {
     return oldDelegate.color != color ||
         oldDelegate.emphasis != emphasis ||
+        oldDelegate.highlight != highlight ||
         oldDelegate.indications.join() != indications.join();
   }
 }

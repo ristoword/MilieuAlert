@@ -392,8 +392,14 @@ double? courseUpBearing({
   // Almost stopped: hold the last stable bearing so the map does not spin.
   // On the line the tangent is reliable even with a weak GPS course, so only
   // a real stop freezes rotation (otherwise the map stays sideways after a turn).
+  // Hold only while the held bearing is still roughly along the street; if the
+  // route now points elsewhere (stopped after a turn) rotate to it right away.
   if (speedKmh < kCourseUpHoldBelowKmh) {
-    return lastRouteBearing ?? tangent;
+    if (lastRouteBearing != null &&
+        headingDelta(lastRouteBearing, tangent) <= 20) {
+      return lastRouteBearing;
+    }
+    return tangent;
   }
   if (!gpsOk) return tangent;
   if (speedKmh >= kBlendGpsWithRouteMinKmh &&
@@ -455,7 +461,9 @@ int? currentSpeedLimitKmh({
   var aheadDelta = 1e9;
   for (final p in limits) {
     final snap = projectOntoPolyline(p.lat, p.lon, route, cum);
-    if (snap == null || snap.offsetMeters > 90) continue;
+    // Only limits mapped on the driven road: a point 90 m away is usually a
+    // side street or parking lane with a different limit (e.g. a stray 15).
+    if (snap == null || snap.offsetMeters > 30) continue;
     final delta = snap.alongMeters - alongMeters;
     if (delta <= 50) {
       if (snap.alongMeters >= behindAlong) {

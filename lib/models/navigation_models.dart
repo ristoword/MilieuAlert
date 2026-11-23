@@ -133,8 +133,14 @@ class SpeedLimitPoint {
 class NavLane {
   final List<String> indications;
   final bool valid;
+  /// OSRM `valid_indication`: the arrow of this lane that follows the route.
+  final String? validIndication;
 
-  const NavLane({this.indications = const [], this.valid = false});
+  const NavLane({
+    this.indications = const [],
+    this.valid = false,
+    this.validIndication,
+  });
 
   factory NavLane.fromJson(Map<String, dynamic> json) {
     final raw = json['indications'];
@@ -144,6 +150,7 @@ class NavLane {
     return NavLane(
       indications: indications,
       valid: json['valid'] == true,
+      validIndication: json['valid_indication']?.toString(),
     );
   }
 }

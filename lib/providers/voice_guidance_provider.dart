@@ -42,8 +42,9 @@ class VoiceGuidance {
   String? _activeLezTrackerId;
 
   static const List<int> _proximityBuckets = [750, 400, 200, 100];
+  /// Low emission zone heads-up: one far notice, one close notice.
+  static const List<int> _zoneBuckets = [500, 150];
   static const double _proximityMaxMeters = 800;
-  static const Duration _proximityRepeatInterval = Duration(seconds: 18);
 
   TtsService get _tts => _ref.read(ttsServiceProvider);
   String get _lang => _ref.read(localeProvider).languageCode;
@@ -79,7 +80,7 @@ class VoiceGuidance {
         );
       } else {
         _spoken.remove('reroute');
-        _maybeSpeakTurn(live, nav);
+        _maybeSpeakTurn(live, nav, speedMps: next.speed);
       }
     }
     if (nav.mode.isCar) {
@@ -185,7 +186,8 @@ class VoiceGuidance {
     }
   }
 
-  void _maybeSpeakTurn(LiveNavInfo? live, NavigationState nav) {
+  void _maybeSpeakTurn(LiveNavInfo? live, NavigationState nav,
+      {double? speedMps}) {
     final step = live?.currentStep;
     if (step == null || live == null) return;
     if (live.offRoute || nav.recalculating) return;
@@ -194,15 +196,16 @@ class VoiceGuidance {
       return;
     }
     final meters = live.metersToManeuver;
+    // Calm cadence: one heads-up (200 m), the maneuver itself, and an early
+    // 400 m notice only at road speed (>= 50 km/h).
+    final fast = (speedMps ?? 0) * 3.6 >= 50;
     final bucket = meters <= 40
         ? 'now'
-        : meters <= 80
-            ? 'near80'
-            : meters <= 200
-                ? 'mid200'
-                : meters <= 400
-                    ? 'far400'
-                    : null;
+        : meters <= 200
+            ? 'mid200'
+            : (meters <= 400 && fast)
+                ? 'far400'
+                : null;
     if (bucket == null) return;
     final key = 'turn-${live.stepIndex}-$bucket';
     final text = _turnPhrase(step, bucket, meters);
@@ -256,7 +259,8 @@ class VoiceGuidance {
       return;
     }
     // Inside-zone speech is event based (enter / stopped 2 min / exit), see
-    // onZoneEvent. Only the "approaching" countdown is handled here.
+    // onZoneEvent. Only the "approaching" heads-up is handled here, once per
+    // distance bucket (no periodic repeats).
     if (next.status != ZoneStatus.approaching) {
       if (_activeLezTrackerId != null) {
         _clearProximityTracker(_activeLezTrackerId!);
@@ -271,39 +275,17 @@ class VoiceGuidance {
     _activeLezTrackerId = trackerId;
 
     final dist = formatDistance(next.distanceMeters);
-    final allowed = next.isVehicleAllowed != false;
-    final text = switch (next.status) {
-      ZoneStatus.approaching => _t(
-          it: 'Milieuzone tra $dist. ${next.zoneName}',
-          nl: 'Milieuzone over $dist. ${next.zoneName}',
-          en: 'Low emission zone in $dist. ${next.zoneName}',
-        ),
-      ZoneStatus.inside => allowed
-          ? _t(
-              it: 'Sei dentro ${next.zoneName}. Veicolo autorizzato',
-              nl: 'Je bent in ${next.zoneName}. Voertuig toegestaan',
-              en: 'You are inside ${next.zoneName}. Vehicle allowed',
-            )
-          : _t(
-              it: 'Attenzione. Sei dentro ${next.zoneName}. Veicolo non autorizzato',
-              nl: 'Let op. Je bent in ${next.zoneName}. Voertuig niet toegestaan',
-              en: 'Warning. You are inside ${next.zoneName}. Vehicle not allowed',
-            ),
-      ZoneStatus.safe => '',
-    };
-    final meters = next.status == ZoneStatus.approaching
-        ? (next.distanceMeters ?? _proximityMaxMeters)
-        : 0.0;
-    final maxRange = next.status == ZoneStatus.approaching
-        ? _proximityMaxMeters
-        : 50000.0;
+    final text = _t(
+      it: 'Milieuzone tra $dist. ${next.zoneName}',
+      nl: 'Milieuzone over $dist. ${next.zoneName}',
+      en: 'Low emission zone in $dist. ${next.zoneName}',
+    );
     unawaited(
       _speakProximityAlert(
         trackerId: trackerId,
-        meters: meters,
+        meters: next.distanceMeters ?? _proximityMaxMeters,
         text: text,
-        maxRange: maxRange,
-        critical: next.status == ZoneStatus.inside && !allowed,
+        buckets: _zoneBuckets,
       ),
     );
   }
@@ -452,6 +434,7 @@ class VoiceGuidance {
     required String text,
     double maxRange = _proximityMaxMeters,
     bool critical = false,
+    List<int> buckets = _proximityBuckets,
   }) async {
     if (text.trim().isEmpty) return;
     if (meters > maxRange) {
@@ -463,19 +446,16 @@ class VoiceGuidance {
         _proximityTrackers.putIfAbsent(trackerId, _ProximityVoiceTracker.new);
     final now = DateTime.now();
 
-    var bucketHit = _proximityBuckets.last;
-    for (final b in _proximityBuckets) {
-      if (meters <= b) {
-        bucketHit = b;
-        break;
-      }
+    // Smallest bucket that still contains the distance; farther than the
+    // widest bucket stays silent until the vehicle gets inside it.
+    int? bucketHit;
+    for (final b in buckets) {
+      if (meters <= b) bucketHit = b;
     }
+    if (bucketHit == null) return;
 
-    final newBucket = !tracker.bucketsSpoken.contains(bucketHit);
-    final periodicDue = tracker.lastSpokenAt == null ||
-        now.difference(tracker.lastSpokenAt!) >= _proximityRepeatInterval;
-
-    if (!newBucket && !periodicDue) return;
+    // One announcement per bucket: no timed repeats (they sounded nagging).
+    if (tracker.bucketsSpoken.contains(bucketHit)) return;
 
     var speakCritical = critical;
     if (_tts.speaking && !speakCritical) return;
