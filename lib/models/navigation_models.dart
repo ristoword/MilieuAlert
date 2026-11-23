@@ -621,8 +621,14 @@ class RouteBundle {
 class HazardSet {
   final List<SpeedCamera> cameras;
   final List<SpeedLimitPoint> limits;
+  /// OSM `highway=traffic_signals` nodes (lat, lon) near the route.
+  final List<({double lat, double lon})> signals;
 
-  const HazardSet({required this.cameras, required this.limits});
+  const HazardSet({
+    required this.cameras,
+    required this.limits,
+    this.signals = const [],
+  });
 }
 
 enum RouteAlertKind {

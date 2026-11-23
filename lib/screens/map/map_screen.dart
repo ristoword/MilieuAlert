@@ -1343,6 +1343,20 @@ class _HazardPinsLayer extends ConsumerWidget {
     final nav = ref.watch(navigationProvider);
     final hazards = ref.watch(hazardProvider);
     final markers = <Marker>[];
+    // Traffic lights on the route (car only), drawn under the other pins.
+    if (nav.mode.isCar && nav.hasRoute) {
+      for (final s in nav.signals) {
+        markers.add(
+          Marker(
+            point: s,
+            width: 18,
+            height: 26,
+            rotate: true,
+            child: const TrafficLightPin(),
+          ),
+        );
+      }
+    }
     final osmIds = <String>{};
     for (final c in [...nav.cameras, ...hazards.cameras]) {
       if (c.isCommunity) continue;

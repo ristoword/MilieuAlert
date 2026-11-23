@@ -109,6 +109,15 @@ class NavigationService {
     final limits = ((data['limits'] as List?) ?? const [])
         .map((e) => SpeedLimitPoint.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
-    return HazardSet(cameras: cameras, limits: limits);
+    final signals = <({double lat, double lon})>[];
+    for (final e in (data['signals'] as List?) ?? const []) {
+      if (e is! Map) continue;
+      final lat = e['lat'];
+      final lon = e['lon'];
+      if (lat is num && lon is num) {
+        signals.add((lat: lat.toDouble(), lon: lon.toDouble()));
+      }
+    }
+    return HazardSet(cameras: cameras, limits: limits, signals: signals);
   }
 }

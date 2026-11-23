@@ -31,6 +31,8 @@ class NavigationState {
   final List<NavStep> steps;
   final List<SpeedCamera> cameras;
   final List<SpeedLimitPoint> limits;
+  /// Traffic lights on the driven road, shown as small pins on the map.
+  final List<LatLng> signals;
   final List<double> annotationSpeeds;
   final List<EmissionZone> zonesOnRoute;
   final bool searching;
@@ -67,6 +69,7 @@ class NavigationState {
     this.steps = const [],
     this.cameras = const [],
     this.limits = const [],
+    this.signals = const [],
     this.annotationSpeeds = const [],
     this.zonesOnRoute = const [],
     this.searching = false,
@@ -106,6 +109,7 @@ class NavigationState {
     List<NavStep>? steps,
     List<SpeedCamera>? cameras,
     List<SpeedLimitPoint>? limits,
+    List<LatLng>? signals,
     List<double>? annotationSpeeds,
     List<EmissionZone>? zonesOnRoute,
     bool? searching,
@@ -151,6 +155,7 @@ class NavigationState {
       steps: steps ?? this.steps,
       cameras: cameras ?? this.cameras,
       limits: limits ?? this.limits,
+      signals: signals ?? this.signals,
       annotationSpeeds: annotationSpeeds ?? this.annotationSpeeds,
       zonesOnRoute: zonesOnRoute ?? this.zonesOnRoute,
       searching: searching ?? this.searching,
@@ -663,6 +668,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
 
     var cameras = const <SpeedCamera>[];
     var limits = const <SpeedLimitPoint>[];
+    var signals = const <LatLng>[];
     if (plan.mode.isCar && !_navigatorOnly) {
       try {
         final hazards = await _service.hazards(
@@ -677,6 +683,11 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
             .toList();
         limits = hazards.limits
             .where((p) => isNearPath(p.lat, p.lon, pathLatLon, maxMeters: 90))
+            .toList();
+        // Only lights on the driven road (not on a crossing street).
+        signals = hazards.signals
+            .where((s) => isNearPath(s.lat, s.lon, pathLatLon, maxMeters: 25))
+            .map((s) => LatLng(s.lat, s.lon))
             .toList();
       } catch (_) {}
     }
@@ -746,6 +757,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
       steps: plan.steps,
       cameras: cameras,
       limits: limits,
+      signals: signals,
       annotationSpeeds: plan.speeds,
       zonesOnRoute: onRoute,
       routing: false,
@@ -1057,6 +1069,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
 
       var cameras = const <SpeedCamera>[];
       var limits = const <SpeedLimitPoint>[];
+      var signals = const <LatLng>[];
       if (plan.mode.isCar) {
         try {
           final lats = polyline.map((p) => p.latitude);
@@ -1073,6 +1086,10 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
               .toList();
           limits = hazards.limits
               .where((p) => isNearPath(p.lat, p.lon, pathLatLon, maxMeters: 90))
+              .toList();
+          signals = hazards.signals
+              .where((s) => isNearPath(s.lat, s.lon, pathLatLon, maxMeters: 25))
+              .map((s) => LatLng(s.lat, s.lon))
               .toList();
         } catch (_) {}
       }
@@ -1131,6 +1148,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
           steps: plan.steps,
           cameras: cameras,
           limits: limits,
+          signals: signals,
           annotationSpeeds: plan.speeds,
           zonesOnRoute: onRoute,
           mode: _rerouteMode,
@@ -1146,6 +1164,7 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
         state = state.copyWith(
           cameras: cameras,
           limits: limits,
+          signals: signals,
           zonesOnRoute: onRoute,
           alerts: _mergeAlerts(incoming),
           lastMonitoredAt: DateTime.now(),

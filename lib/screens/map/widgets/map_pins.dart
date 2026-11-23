@@ -160,6 +160,53 @@ class _PuckConePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+/// Small traffic-light marker for signalised junctions on the route.
+class TrafficLightPin extends StatelessWidget {
+  const TrafficLightPin({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF2B2F36),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 3),
+      child: const Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _Lamp(Color(0xFFFF3B30)),
+          _Lamp(Color(0xFFFFC107)),
+          _Lamp(Color(0xFF34C759)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Lamp extends StatelessWidget {
+  const _Lamp(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
 class CameraPin extends StatelessWidget {
   const CameraPin({super.key, this.community = false});
 
