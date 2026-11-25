@@ -32,25 +32,44 @@ IconData mapsTurnIcon(NavStep? step) {
       return Icons.directions_transit_rounded;
     case 'roundabout':
     case 'rotary':
+    case 'exit roundabout':
+    case 'exit rotary':
+      // Right-hand traffic: the roundabout is driven counter-clockwise.
       return Icons.roundabout_left;
     case 'on ramp':
-      return Icons.merge_type;
     case 'off ramp':
     case 'exit':
-      return Icons.logout;
+      if (step.modifier.contains('left')) return Icons.ramp_left;
+      if (step.modifier.contains('right')) return Icons.ramp_right;
+      return Icons.arrow_upward_rounded;
     case 'merge':
       return Icons.merge;
-    case 'use lane':
-      return Icons.view_column_rounded;
     case 'fork':
-    case 'turn':
-      if (step.modifier.contains('uturn')) return Icons.u_turn_left;
-      if (step.modifier.contains('left')) return Icons.turn_left;
-      if (step.modifier.contains('right')) return Icons.turn_right;
+      if (step.modifier.contains('left')) return Icons.fork_left;
+      if (step.modifier.contains('right')) return Icons.fork_right;
       return Icons.arrow_upward_rounded;
-    case 'depart':
-    case 'continue':
-    case 'new name':
+    default:
+      // turn, end of road, continue, new name, use lane…: follow the modifier.
+      return turnArrowIcon(step.modifier);
+  }
+}
+
+IconData turnArrowIcon(String modifier) {
+  switch (modifier) {
+    case 'uturn':
+      return Icons.u_turn_left;
+    case 'sharp left':
+      return Icons.turn_sharp_left;
+    case 'left':
+      return Icons.turn_left;
+    case 'slight left':
+      return Icons.turn_slight_left;
+    case 'sharp right':
+      return Icons.turn_sharp_right;
+    case 'right':
+      return Icons.turn_right;
+    case 'slight right':
+      return Icons.turn_slight_right;
     default:
       return Icons.arrow_upward_rounded;
   }

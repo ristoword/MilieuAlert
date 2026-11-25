@@ -29,7 +29,7 @@ class LaneGuidanceRow extends StatelessWidget {
     final dim = (isDark ? Colors.white : MapsColors.ink).withValues(alpha: 0.22);
     final hasValid = lanes.any((l) => l.valid);
     final h = compact ? 28.0 : 34.0;
-    final w = compact ? 18.0 : 22.0;
+    final w = compact ? 24.0 : 28.0;
 
     return Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -60,6 +60,61 @@ class LaneGuidanceRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A road-marking arrow: straight stem, then a bend toward [dir]. Every point
+/// stays inside [size], so neighbouring lanes never overlap.
+({
+  Offset base,
+  Offset bend,
+  Offset tip,
+  Offset barbA,
+  Offset barbB,
+}) laneArrowGeometry(Size size, String dir) {
+  final d = dir.toLowerCase();
+  final side = d.contains('left') ? -1.0 : (d.contains('right') ? 1.0 : 0.0);
+  final double degrees = side == 0
+      ? 0
+      : d.contains('slight')
+          ? 32
+          : d.contains('sharp')
+              ? 125
+              : 90;
+  final angle = side * degrees * math.pi / 180;
+  const head = 6.5;
+  const margin = 2.0;
+  final cx = size.width / 2;
+  final base = Offset(cx - side * size.width * 0.14, size.height - margin);
+  final bend = Offset(
+    base.dx,
+    side == 0
+        ? size.height * 0.5
+        : size.height * (d.contains('sharp') ? 0.34 : 0.48),
+  );
+  final dirVec = Offset(math.sin(angle), -math.cos(angle));
+  // Longest second segment that keeps the tip inside the box.
+  var length = side == 0 ? bend.dy - margin : size.height * 0.36;
+  if (dirVec.dx.abs() > 0.01) {
+    final room = dirVec.dx > 0 ? size.width - margin - bend.dx : bend.dx - margin;
+    length = math.min(length, room / dirVec.dx.abs());
+  }
+  final tip = bend + dirVec * length;
+  Offset barb(double spread) {
+    final a = angle + math.pi + spread;
+    final p = tip + Offset(math.sin(a), -math.cos(a)) * head;
+    return Offset(
+      p.dx.clamp(0.0, size.width),
+      p.dy.clamp(0.0, size.height),
+    );
+  }
+
+  return (
+    base: base,
+    bend: bend,
+    tip: tip,
+    barbA: barb(0.72),
+    barbB: barb(-0.72),
+  );
 }
 
 class _LaneArrowPainter extends CustomPainter {
@@ -119,26 +174,18 @@ class _LaneArrowPainter extends CustomPainter {
       return;
     }
 
-    final cx = size.width / 2;
-    final bottom = size.height - 1.5;
-    final top = 7.0;
-    final angle = _angleFor(dir);
-    canvas.save();
-    canvas.translate(cx, bottom);
-    canvas.rotate(angle);
-    canvas.translate(-cx, -bottom);
-
+    final arrow = laneArrowGeometry(size, dir);
     final path = Path()
-      ..moveTo(cx, bottom)
-      ..lineTo(cx, top);
+      ..moveTo(arrow.base.dx, arrow.base.dy)
+      ..lineTo(arrow.bend.dx, arrow.bend.dy)
+      ..lineTo(arrow.tip.dx, arrow.tip.dy);
     canvas.drawPath(path, paint);
 
     final head = Path()
-      ..moveTo(cx - 6.2, top + 8.5)
-      ..lineTo(cx, top)
-      ..lineTo(cx + 6.2, top + 8.5);
+      ..moveTo(arrow.barbA.dx, arrow.barbA.dy)
+      ..lineTo(arrow.tip.dx, arrow.tip.dy)
+      ..lineTo(arrow.barbB.dx, arrow.barbB.dy);
     canvas.drawPath(head, paint);
-    canvas.restore();
   }
 
   void _paintUturn(Canvas canvas, Size size, Paint paint, bool right) {
@@ -146,7 +193,7 @@ class _LaneArrowPainter extends CustomPainter {
     final bottom = size.height - 1.5;
     final midY = size.height * 0.42;
     final side = right ? 1.0 : -1.0;
-    final x2 = cx + side * (size.width * 0.42);
+    final x2 = cx + side * (size.width * 0.32);
     final path = Path()
       ..moveTo(cx, bottom)
       ..lineTo(cx, midY)
@@ -162,16 +209,6 @@ class _LaneArrowPainter extends CustomPainter {
       ..lineTo(x2, bottom - 5)
       ..lineTo(x2 + side * 5.5, bottom - 13);
     canvas.drawPath(head, paint);
-  }
-
-  double _angleFor(String dir) {
-    if (dir.contains('sharp left')) return -math.pi * 0.48;
-    if (dir.contains('sharp right')) return math.pi * 0.48;
-    if (dir.contains('slight left')) return -math.pi * 0.16;
-    if (dir.contains('slight right')) return math.pi * 0.16;
-    if (dir.contains('left')) return -math.pi * 0.32;
-    if (dir.contains('right')) return math.pi * 0.32;
-    return 0;
   }
 
   @override

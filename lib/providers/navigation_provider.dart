@@ -263,6 +263,12 @@ final navigationProvider =
   return NavigationNotifier(ref, NavigationService());
 });
 
+typedef RouteHazards = ({
+  List<SpeedCamera> cameras,
+  List<SpeedLimitPoint> limits,
+  List<LatLng> signals,
+});
+
 class NavigationNotifier extends StateNotifier<NavigationState> {
   NavigationNotifier(this._ref, this._service) : super(const NavigationState()) {
     _ref.listen<LocationState>(locationProvider, (prev, next) {
@@ -283,6 +289,9 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
   Set<String> _watchedCameras = {};
   Set<String> _watchedZones = {};
   RouteMetrics? _metrics;
+  List<SpeedCamera>? _projectedCameras;
+  List<LatLng>? _projectedRoute;
+  List<(SpeedCamera, double)> _cameraAlong = const [];
   List<LatLng> _metricsRoute = const [];
   List<NavStep> _metricsSteps = const [];
   DateTime? _offRouteSince;
@@ -533,7 +542,14 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
       return;
     }
     if (state.originIsMyLocation) {
-      await _ref.read(locationProvider.notifier).startTracking();
+      final tracking = _ref.read(locationProvider.notifier).startTracking();
+      // Waiting for a fresh fix can take 12 s indoors; only needed when there
+      // is no position at all.
+      if (_ref.read(locationProvider).latitude == null) {
+        await tracking;
+      } else {
+        unawaited(tracking);
+      }
     }
     final from = _originCoords();
     if (from == null) {
@@ -652,45 +668,11 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
     required bool startFollowing,
     int selected = 0,
   }) async {
-    final pathLatLon = polyline.map((p) => [p.latitude, p.longitude]).toList();
-    final sampled = _samplePath(polyline, 28);
-    final pathQuery = sampled
-        .map((p) =>
-            '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
-        .join(';');
-
-    final lats = polyline.map((p) => p.latitude);
-    final lons = polyline.map((p) => p.longitude);
-    var minLat = lats.reduce((a, b) => a < b ? a : b) - 0.01;
-    var maxLat = lats.reduce((a, b) => a > b ? a : b) + 0.01;
-    var minLon = lons.reduce((a, b) => a < b ? a : b) - 0.01;
-    var maxLon = lons.reduce((a, b) => a > b ? a : b) + 0.01;
-
-    var cameras = const <SpeedCamera>[];
-    var limits = const <SpeedLimitPoint>[];
-    var signals = const <LatLng>[];
-    if (plan.mode.isCar && !_navigatorOnly) {
-      try {
-        final hazards = await _service.hazards(
-          minLat: minLat,
-          minLon: minLon,
-          maxLat: maxLat,
-          maxLon: maxLon,
-          path: pathQuery,
-        );
-        cameras = hazards.cameras
-            .where((c) => isNearPath(c.lat, c.lon, pathLatLon, maxMeters: 160))
-            .toList();
-        limits = hazards.limits
-            .where((p) => isNearPath(p.lat, p.lon, pathLatLon, maxMeters: 90))
-            .toList();
-        // Only lights on the driven road (not on a crossing street).
-        signals = hazards.signals
-            .where((s) => isNearPath(s.lat, s.lon, pathLatLon, maxMeters: 25))
-            .map((s) => LatLng(s.lat, s.lon))
-            .toList();
-      } catch (_) {}
-    }
+    // The route (and its arrows) appears at once; cameras, limits and traffic
+    // lights come from a slower service and are filled in afterwards.
+    const cameras = <SpeedCamera>[];
+    const limits = <SpeedLimitPoint>[];
+    const signals = <LatLng>[];
 
     final zones = _loadedZones;
     final onRoute = <EmissionZone>[];
@@ -785,6 +767,69 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
     if (navigating) {
       _ref.read(locationProvider.notifier).setFollow(true);
     }
+    if (plan.mode.isCar && !_navigatorOnly) {
+      unawaited(_loadRouteHazards(polyline, plan.distanceMeters));
+    }
+  }
+
+  Future<RouteHazards?> _fetchRouteHazards(
+    List<LatLng> polyline,
+    double distanceMeters,
+  ) async {
+    // One sample every 150 m or so, so long routes are covered too.
+    final sampled = _samplePath(
+      polyline,
+      (distanceMeters / 150).ceil().clamp(28, 180),
+    );
+    final pathQuery = sampled
+        .map((p) =>
+            '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
+        .join(';');
+    final pathLatLon = polyline.map((p) => [p.latitude, p.longitude]).toList();
+    final lats = polyline.map((p) => p.latitude);
+    final lons = polyline.map((p) => p.longitude);
+    try {
+      final hazards = await _service.hazards(
+        minLat: lats.reduce((a, b) => a < b ? a : b) - 0.01,
+        minLon: lons.reduce((a, b) => a < b ? a : b) - 0.01,
+        maxLat: lats.reduce((a, b) => a > b ? a : b) + 0.01,
+        maxLon: lons.reduce((a, b) => a > b ? a : b) + 0.01,
+        path: pathQuery,
+      );
+      final nearCamera = PathIndex(pathLatLon, maxMeters: 160);
+      final nearLimit = PathIndex(pathLatLon, maxMeters: 90);
+      // Only lights on the driven road (not on a crossing street).
+      final nearSignal = PathIndex(pathLatLon, maxMeters: 25);
+      return (
+        cameras: hazards.cameras
+            .where((c) => nearCamera.isNear(c.lat, c.lon))
+            .toList(),
+        limits: hazards.limits
+            .where((p) => nearLimit.isNear(p.lat, p.lon))
+            .toList(),
+        signals: hazards.signals
+            .where((s) => nearSignal.isNear(s.lat, s.lon))
+            .map((s) => LatLng(s.lat, s.lon))
+            .toList(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadRouteHazards(
+    List<LatLng> polyline,
+    double distanceMeters,
+  ) async {
+    final found = await _fetchRouteHazards(polyline, distanceMeters);
+    // Dropped if the driver has a different route by now.
+    if (found == null || !mounted || !identical(state.route, polyline)) return;
+    _watchedCameras = {for (final c in found.cameras) c.id};
+    state = state.copyWith(
+      cameras: found.cameras,
+      limits: found.limits,
+      signals: found.signals,
+    );
   }
 
   List<LatLng> _samplePath(List<LatLng> route, int maxPoints) {
@@ -868,23 +913,27 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
     RoutePlan? carToCurb;
     RoutePlan? walkToDoor;
     try {
-      final carBundle = await _service.route(
-        fromLat: from.lat,
-        fromLon: from.lon,
-        toLat: hint.lat,
-        toLon: hint.lon,
-        mode: TravelMode.car,
-      );
+      final legs = await Future.wait([
+        _service.route(
+          fromLat: from.lat,
+          fromLon: from.lon,
+          toLat: hint.lat,
+          toLon: hint.lon,
+          mode: TravelMode.car,
+        ),
+        _service.route(
+          fromLat: hint.lat,
+          fromLon: hint.lon,
+          toLat: dest.lat,
+          toLon: dest.lon,
+          mode: TravelMode.foot,
+        ),
+      ]);
+      final carBundle = legs[0];
+      final walkBundle = legs[1];
       carToCurb = carBundle.alternatives.where((p) => p.points.isNotEmpty).isEmpty
           ? null
           : carBundle.alternatives.where((p) => p.points.isNotEmpty).first;
-      final walkBundle = await _service.route(
-        fromLat: hint.lat,
-        fromLon: hint.lon,
-        toLat: dest.lat,
-        toLon: dest.lon,
-        mode: TravelMode.foot,
-      );
       walkToDoor = walkBundle.alternatives
           .where((p) => p.points.isNotEmpty)
           .firstOrNull;
@@ -1022,7 +1071,10 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
   void _armMonitor() {
     _monitor?.cancel();
     if (!state.hasRoute || state.destination == null) return;
-    _monitor = Timer.periodic(const Duration(seconds: 45), (_) {
+    // A long route is megabytes of data: check it less often.
+    final long = (state.routeDistanceMeters ?? 0) > 150000;
+    final every = Duration(seconds: long ? 180 : 45);
+    _monitor = Timer.periodic(every, (_) {
       unawaited(_refreshRouteConditions());
     });
   }
@@ -1060,39 +1112,22 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
       if (plans.isEmpty || !mounted) return;
       final plan = plans.first;
       final polyline = plan.points.map((c) => LatLng(c[1], c[0])).toList();
-      final sampled = _samplePath(polyline, 28);
-      final pathQuery = sampled
-          .map((p) =>
-              '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}')
-          .join(';');
-      final pathLatLon = polyline.map((p) => [p.latitude, p.longitude]).toList();
-
-      var cameras = const <SpeedCamera>[];
-      var limits = const <SpeedLimitPoint>[];
-      var signals = const <LatLng>[];
-      if (plan.mode.isCar) {
-        try {
-          final lats = polyline.map((p) => p.latitude);
-          final lons = polyline.map((p) => p.longitude);
-          final hazards = await _service.hazards(
-            minLat: lats.reduce((a, b) => a < b ? a : b) - 0.01,
-            minLon: lons.reduce((a, b) => a < b ? a : b) - 0.01,
-            maxLat: lats.reduce((a, b) => a > b ? a : b) + 0.01,
-            maxLon: lons.reduce((a, b) => a > b ? a : b) + 0.01,
-            path: pathQuery,
-          );
-          cameras = hazards.cameras
-              .where((c) => isNearPath(c.lat, c.lon, pathLatLon, maxMeters: 160))
-              .toList();
-          limits = hazards.limits
-              .where((p) => isNearPath(p.lat, p.lon, pathLatLon, maxMeters: 90))
-              .toList();
-          signals = hazards.signals
-              .where((s) => isNearPath(s.lat, s.lon, pathLatLon, maxMeters: 25))
-              .map((s) => LatLng(s.lat, s.lon))
-              .toList();
-        } catch (_) {}
-      }
+      // Asked again only while the map has none: they rarely change, and the
+      // request is slow.
+      final missing = state.signals.isEmpty && state.cameras.isEmpty;
+      final found = plan.mode.isCar && !_navigatorOnly && missing
+          ? await _fetchRouteHazards(polyline, plan.distanceMeters)
+          : null;
+      // An empty or failed answer must not wipe what is already on the map.
+      final cameras = (found?.cameras.isNotEmpty ?? false)
+          ? found!.cameras
+          : state.cameras;
+      final limits = (found?.limits.isNotEmpty ?? false)
+          ? found!.limits
+          : state.limits;
+      final signals = (found?.signals.isNotEmpty ?? false)
+          ? found!.signals
+          : state.signals;
 
       final zones = _loadedZones;
       final onRoute = <EmissionZone>[];
@@ -1337,6 +1372,22 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
     _lastGuidanceOffset = null;
     _progressAlong = 0;
     _headingOffStreak = 0;
+  }
+
+  List<(SpeedCamera, double)> _camerasOnRoute(List<double> cum) {
+    if (identical(_projectedCameras, state.cameras) &&
+        identical(_projectedRoute, state.route)) {
+      return _cameraAlong;
+    }
+    _projectedCameras = state.cameras;
+    _projectedRoute = state.route;
+    final out = <(SpeedCamera, double)>[];
+    for (final c in state.cameras) {
+      final snap = projectOntoPolyline(c.lat, c.lon, state.route, cum);
+      if (snap == null || snap.offsetMeters > 160) continue;
+      out.add((c, snap.alongMeters));
+    }
+    return _cameraAlong = out;
   }
 
   RouteMetrics? _routeMetrics() {
@@ -1599,10 +1650,8 @@ class NavigationNotifier extends StateNotifier<NavigationState> {
     SpeedCamera? camera;
     double? cameraMeters;
     if (cum != null && cum.length == state.route.length) {
-      for (final c in state.cameras) {
-        final snap = projectOntoPolyline(c.lat, c.lon, state.route, cum);
-        if (snap == null || snap.offsetMeters > 160) continue;
-        final ahead = snap.alongMeters - fix.alongMeters;
+      for (final (c, along) in _camerasOnRoute(cum)) {
+        final ahead = along - fix.alongMeters;
         if (ahead < -25 || ahead > 1200) continue;
         final d = ahead < 0 ? 0.0 : ahead;
         if (cameraMeters == null || d < cameraMeters) {

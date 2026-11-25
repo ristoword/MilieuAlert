@@ -15,9 +15,12 @@ class AppConstants {
   static const List<int> alertDistances = [100, 300, 500, 1000, 2000];
   static const int defaultAlertDistance = 500;
 
-  // Backend API (Railway)
-  static const String apiBaseUrl =
-      'https://milieualert-production.up.railway.app';
+  // Backend API (Railway). `--dart-define=API_BASE=...` points a test build
+  // at a local backend.
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE',
+    defaultValue: 'https://milieualert-production.up.railway.app',
+  );
 
   // Map style
   static const String osmStyleUrl =

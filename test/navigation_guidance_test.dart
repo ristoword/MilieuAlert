@@ -284,7 +284,7 @@ void main() {
     expect(crow, greaterThan(80));
   });
 
-  test('lanesForHud uses upcoming continue step lane data', () {
+  test('lanesForHud shows only the lanes of the next manoeuvre', () {
     final steps = [
       NavStep.fromJson({
         'type': 'continue',
@@ -307,11 +307,20 @@ void main() {
     ];
     final lanes = lanesForHud(
       steps: steps,
-      stepIndex: 1,
+      stepIndex: 0,
       metersToManeuver: 120,
     );
     expect(lanes, hasLength(4));
     expect(lanes.where((l) => l.valid), hasLength(2));
+    // Passed junction and far-away junction: no arrows.
+    expect(
+      lanesForHud(steps: steps, stepIndex: 1, metersToManeuver: 120),
+      isEmpty,
+    );
+    expect(
+      lanesForHud(steps: steps, stepIndex: 0, metersToManeuver: 2000),
+      isEmpty,
+    );
   });
 
   test('parses real OSRM lanes and never invents extras', () {

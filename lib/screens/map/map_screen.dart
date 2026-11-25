@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/retry.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/constants.dart';
@@ -81,6 +84,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
   static const _distance = Distance();
 
   final MapController _mapController = MapController();
+  // Kept from initState: `ref` must not be used once the screen is disposed.
+  late final LocationNotifier _location;
+  late final HazardNotifier _hazards;
+  // Retries tiles that fail on a weak mobile connection or a busy server.
+  final NetworkTileProvider _tiles = NetworkTileProvider(
+    httpClient: RetryClient(
+      http.Client(),
+      retries: 4,
+      when: (r) => const {408, 429, 500, 502, 503, 504}.contains(r.statusCode),
+      whenError: (_, __) => true,
+    ),
+  );
   final TextEditingController _originCtrl = TextEditingController();
   final TextEditingController _destCtrl = TextEditingController();
   final FocusNode _originFocus = FocusNode();
@@ -93,8 +108,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _userSetMapMode = false;
   bool _headingUp = false;
   bool _mapReady = false;
-  bool _applyingCamera = false;
-  int _programmaticCameraEpoch = 0;
   double _lastAutoRotation = 0;
   double? _lastRouteBearing;
   LatLng? _lastAutoCenter;
@@ -137,6 +150,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _location = ref.read(locationProvider.notifier);
+    _hazards = ref.read(hazardProvider.notifier);
     _originCtrl.text = 'La mia posizione';
     _originFocus.addListener(() {
       if (_originFocus.hasFocus) {
@@ -315,14 +330,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _cancelNorthUpPeek();
     _cancelFollowResume();
     WidgetsBinding.instance.removeObserver(this);
-    try {
-      ref.read(locationProvider.notifier).liveFix.removeListener(_onLiveFix);
-    } catch (_) {}
+    _location.liveFix.removeListener(_onLiveFix);
     _originCtrl.dispose();
     _destCtrl.dispose();
     _originFocus.dispose();
     _destFocus.dispose();
-    ref.read(hazardProvider.notifier).stop();
+    _hazards.stop();
     super.dispose();
   }
 
@@ -332,16 +345,34 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _mapController.fitCamera(
         CameraFit.coordinates(
           coordinates: route,
-          padding: EdgeInsets.fromLTRB(
-            36,
-            120,
-            36,
-            _trayExpanded ? 240 : 90,
+          padding: _fitPadding(
+            EdgeInsets.fromLTRB(36, 120, 36, _trayExpanded ? 240 : 90),
           ),
           maxZoom: 15,
         ),
       );
     });
+  }
+
+  /// Padding for camera fits. It never eats most of the screen (landscape,
+  /// open keyboard), which would zoom the map out until it looks empty. In 3D
+  /// the map is larger than the screen, so the overhang is added on top.
+  EdgeInsets _fitPadding(EdgeInsets wanted) {
+    final size = MediaQuery.sizeOf(context);
+    final v = math.min(1.0, size.height * 0.6 / math.max(wanted.vertical, 1));
+    final h = math.min(1.0, size.width * 0.4 / math.max(wanted.horizontal, 1));
+    final safe = EdgeInsets.fromLTRB(
+      wanted.left * h,
+      wanted.top * v,
+      wanted.right * h,
+      wanted.bottom * v,
+    );
+    if (!_tilt3d) return safe;
+    return safe +
+        EdgeInsets.symmetric(
+          horizontal: size.width * (kTiltWidthFactor - 1) / 2,
+          vertical: size.height * (kTiltHeightFactor - 1) / 2,
+        );
   }
 
   double? _courseForFix(
@@ -364,9 +395,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
+  /// Runs a camera move made by the app and remembers where it left the map,
+  /// so a later gesture is measured against it.
   void _withProgrammaticCamera(void Function() fn) {
-    _applyingCamera = true;
-    final epoch = ++_programmaticCameraEpoch;
     try {
       fn();
     } catch (_) {
@@ -375,10 +406,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
         _lastAutoCenter = _mapController.camera.center;
         _lastAutoRotation = _mapController.camera.rotation;
       } catch (_) {}
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || epoch != _programmaticCameraEpoch) return;
-        _applyingCamera = false;
-      });
     }
   }
 
@@ -399,6 +426,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void _onCamTick() {
     final a = _animFrom, b = _animTo;
     if (a == null || b == null || !_mapReady) return;
+    // The driver panned, opened the overview or chose north-up mid-glide.
+    if (!_headingUp || !ref.read(locationProvider).follow) {
+      _camAnim.stop();
+      _animCur = null;
+      return;
+    }
     final t = Curves.easeOutCubic.transform(_camAnim.value);
     final pos = LatLng(
       a.latitude + (b.latitude - a.latitude) * t,
@@ -512,7 +545,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   void _onUserMapEvent(MapEvent event) {
-    if (_applyingCamera || !_mapReady) return;
+    // Never blocked while the app is gliding: that is most of the time while
+    // driving, and a finger on the map must always win.
+    if (!_mapReady) return;
     if (event.source == MapEventSource.mapController ||
         event.source == MapEventSource.fitCamera) {
       return;
@@ -525,7 +560,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
     MapCamera camera, {
     MapEventSource? source,
   }) {
-    if (_applyingCamera) return;
     final loc = ref.read(locationProvider);
     if (!loc.follow) return;
     var paused = false;
@@ -647,7 +681,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _mapController.fitCamera(
         CameraFit.coordinates(
           coordinates: pts,
-          padding: const EdgeInsets.fromLTRB(40, 80, 40, 280),
+          padding: _fitPadding(const EdgeInsets.fromLTRB(40, 80, 40, 280)),
           maxZoom: 15,
         ),
       );
@@ -730,7 +764,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
           prev?.destination?.label != next.destination?.label;
       if (routeChanged && !next.navigating) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _fitRoute(next.route);
+          if (!mounted) return;
+          // Otherwise the next GPS tick snaps away from the route preview.
+          ref.read(locationProvider.notifier).setFollow(false);
+          _fitRoute(next.route);
         });
       }
       final justPlanned = prev?.routing == true && !next.routing;
@@ -807,6 +844,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
             mapController: _mapController,
             options: MapOptions(
               initialCenter: center,
+              minZoom: 3,
+              maxZoom: 19,
               initialZoom: locOnce.latitude != null
                   ? 13
                   : AppConstants.initialZoom,
@@ -823,17 +862,24 @@ class _MapScreenState extends ConsumerState<MapScreen>
               onMapEvent: _onUserMapEvent,
             ),
             children: [
-              TileLayer(
-                urlTemplate: isDark
-                    ? AppConstants.osmTileUrl
-                    : AppConstants.osmTileUrlLight,
-                userAgentPackageName: 'com.milieualert.app',
-                maxNativeZoom: 19,
-                tileBuilder: (context, tileWidget, tile) => ColorFiltered(
-                  colorFilter: ColorFilter.matrix(
-                    isDark ? _nightTileMatrix : _softTileMatrix,
-                  ),
-                  child: tileWidget,
+              // One filter for the whole layer. A filter per tile costs dozens
+              // of off-screen buffers per frame and could leave the map blank
+              // until it was touched.
+              ColorFiltered(
+                colorFilter: ColorFilter.matrix(
+                  isDark ? _nightTileMatrix : _softTileMatrix,
+                ),
+                child: TileLayer(
+                  urlTemplate: isDark
+                      ? AppConstants.osmTileUrl
+                      : AppConstants.osmTileUrlLight,
+                  userAgentPackageName: 'com.milieualert.app',
+                  tileProvider: _tiles,
+                  maxNativeZoom: 19,
+                  keepBuffer: 3,
+                  // A tile that still failed is requested again next time.
+                  evictErrorTileStrategy:
+                      EvictErrorTileStrategy.notVisibleRespectMargin,
                 ),
               ),
               zonesAsync.when(
@@ -943,14 +989,27 @@ class _MapScreenState extends ConsumerState<MapScreen>
               if (premium)
                 _HazardPinsLayer(onOpenHazard: showHazardDetailSheet),
               _LivePuckLayer(headingUp: _headingUp),
-              const RichAttributionWidget(
-                attributions: [
-                  TextSourceAttribution('© OpenStreetMap contributors'),
-                ],
-              ),
+              if (!_tilt3d)
+                const RichAttributionWidget(
+                  attributions: [
+                    TextSourceAttribution('© OpenStreetMap contributors'),
+                  ],
+                ),
             ],
           ),
           ),
+          // The tilted map pushes its own credit off screen.
+          if (_tilt3d)
+            const Positioned(
+              left: 8,
+              bottom: 2,
+              child: IgnorePointer(
+                child: Text(
+                  '© OpenStreetMap contributors',
+                  style: TextStyle(fontSize: 10, color: Colors.grey),
+                ),
+              ),
+            ),
           Positioned(
             top: topPad + 8,
             left: 12,

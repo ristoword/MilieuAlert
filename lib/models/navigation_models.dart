@@ -219,9 +219,17 @@ class NavStep {
   bool get isManeuver {
     switch (type) {
       case 'depart':
+        return lanes.isNotEmpty;
       case 'continue':
       case 'new name':
       case 'notification':
+        // "continue left/right/uturn" is a real turn, even without lanes.
+        if (modifier == 'left' ||
+            modifier == 'right' ||
+            modifier.startsWith('sharp') ||
+            modifier == 'uturn') {
+          return true;
+        }
         return lanes.isNotEmpty;
       default:
         return true;
@@ -265,9 +273,31 @@ class NavStep {
     return 'Scendi a $stop';
   }
 
+  /// OSRM types that mean "turn this way": the direction is in [modifier].
+  String get turnType {
+    switch (type) {
+      case 'end of road':
+      case 'roundabout turn':
+        return 'turn';
+      case 'continue':
+      case 'new name':
+      case 'notification':
+        return modifier == 'left' ||
+                modifier == 'right' ||
+                modifier.startsWith('sharp') ||
+                modifier == 'uturn'
+            ? 'turn'
+            : type;
+      case 'exit rotary':
+        return 'exit roundabout';
+      default:
+        return type;
+    }
+  }
+
   /// Turn action only, so the HUD can show the full street name on its own line.
   String get maneuverIt {
-    switch (type) {
+    switch (turnType) {
       case 'depart':
         return 'Partenza';
       case 'arrive':
@@ -284,6 +314,8 @@ class NavStep {
       case 'roundabout':
       case 'rotary':
         return 'Immettersi in rotonda';
+      case 'exit roundabout':
+        return 'Uscire dalla rotonda';
       case 'merge':
         return 'Immettersi';
       case 'fork':
@@ -298,13 +330,14 @@ class NavStep {
       case 'use lane':
         return laneKeepPhrase;
       case 'turn':
+        if (modifier.contains('uturn')) return 'Inverti marcia';
+        if (modifier == 'straight') return 'Prosegui dritto';
         if (modifier.contains('sharp left')) return 'Svolta secca a sinistra';
         if (modifier.contains('sharp right')) return 'Svolta secca a destra';
         if (modifier.contains('slight left')) return 'Tieni la sinistra';
         if (modifier.contains('slight right')) return 'Tieni la destra';
         if (modifier.contains('left')) return 'Gira a sinistra';
         if (modifier.contains('right')) return 'Gira a destra';
-        if (modifier.contains('uturn')) return 'Inverti marcia';
         return 'Svolta';
       case 'new name':
       case 'continue':
@@ -318,7 +351,7 @@ class NavStep {
     if (isWalkAction) return walkActionIt;
     if (isTransitVehicle) return transitActionIt;
     final road = name.trim().isEmpty ? '' : ' su $name';
-    switch (type) {
+    switch (turnType) {
       case 'arrive':
         return maneuverIt;
       case 'new name':

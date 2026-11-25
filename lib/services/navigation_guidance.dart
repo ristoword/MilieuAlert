@@ -445,6 +445,28 @@ int? snapLegalLimitKmh(double kmh) {
   return best;
 }
 
+final Expando<(List<LatLng>, List<({double along, int maxspeed})>)>
+    _limitCache = Expando();
+
+List<({double along, int maxspeed})> _limitsOnRoute(
+  List<SpeedLimitPoint> limits,
+  List<LatLng> route,
+  List<double> cum,
+) {
+  final cached = _limitCache[limits];
+  if (cached != null && identical(cached.$1, route)) return cached.$2;
+  final out = <({double along, int maxspeed})>[];
+  for (final p in limits) {
+    final snap = projectOntoPolyline(p.lat, p.lon, route, cum);
+    // Only limits mapped on the driven road: a point 90 m away is usually a
+    // side street or parking lane with a different limit (e.g. a stray 15).
+    if (snap == null || snap.offsetMeters > 30) continue;
+    out.add((along: snap.alongMeters, maxspeed: p.maxspeed));
+  }
+  _limitCache[limits] = (route, out);
+  return out;
+}
+
 /// Posted maxspeed for the road the puck is on: last OSM limit passed on
 /// the polyline, else a nearby upcoming one, else a rounded OSRM sample.
 int? currentSpeedLimitKmh({
@@ -459,15 +481,11 @@ int? currentSpeedLimitKmh({
   var behindAlong = -1e9;
   int? ahead;
   var aheadDelta = 1e9;
-  for (final p in limits) {
-    final snap = projectOntoPolyline(p.lat, p.lon, route, cum);
-    // Only limits mapped on the driven road: a point 90 m away is usually a
-    // side street or parking lane with a different limit (e.g. a stray 15).
-    if (snap == null || snap.offsetMeters > 30) continue;
-    final delta = snap.alongMeters - alongMeters;
+  for (final p in _limitsOnRoute(limits, route, cum)) {
+    final delta = p.along - alongMeters;
     if (delta <= 50) {
-      if (snap.alongMeters >= behindAlong) {
-        behindAlong = snap.alongMeters;
+      if (p.along >= behindAlong) {
+        behindAlong = p.along;
         behind = p.maxspeed;
       }
     } else if (delta < 180 && delta < aheadDelta) {
@@ -647,8 +665,8 @@ GuidanceFix computeGuidance({
   );
 }
 
-/// OSRM often attaches [NavStep.lanes] on a `continue` step before the visible turn.
-/// Keep showing all N lanes until the maneuver passes.
+/// Lanes of the manoeuvre being approached, and only once it is close.
+/// Lanes of other steps belong to other junctions and would mislead.
 List<NavLane> lanesForHud({
   required List<NavStep> steps,
   required int stepIndex,
@@ -658,19 +676,8 @@ List<NavLane> lanesForHud({
   if (steps.isEmpty || stepIndex < 0 || stepIndex >= steps.length) {
     return const [];
   }
-  final current = steps[stepIndex];
-  if (current.lanes.isNotEmpty) return current.lanes;
-  for (var i = stepIndex + 1; i < steps.length; i++) {
-    final s = steps[i];
-    if (s.lanes.isEmpty) continue;
-    if (metersToManeuver <= maxMeters) return s.lanes;
-    break;
-  }
-  for (var i = stepIndex - 1; i >= 0; i--) {
-    final s = steps[i];
-    if (s.lanes.isNotEmpty && metersToManeuver <= maxMeters) return s.lanes;
-  }
-  return const [];
+  if (metersToManeuver > maxMeters) return const [];
+  return steps[stepIndex].lanes;
 }
 
 bool _stillAhead({

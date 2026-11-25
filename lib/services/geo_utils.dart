@@ -61,6 +61,71 @@ bool isNearPath(
       maxMeters;
 }
 
+/// Tells which points lie close to a route. It measures to the road segments,
+/// not to a few samples of them (which dropped most traffic lights on longer
+/// routes), and indexes them in a grid so thousands of lookups stay fast.
+class PathIndex {
+  PathIndex(this.pathLatLon, {required this.maxMeters}) {
+    if (pathLatLon.isEmpty) return;
+    final lat0 = pathLatLon.first[0];
+    _mPerLon = 111320.0 * cos(lat0 * pi / 180).abs().clamp(0.2, 1.0);
+    _cell = max(maxMeters, 100.0);
+    for (var i = 0; i < pathLatLon.length; i++) {
+      final a = pathLatLon[i];
+      final b = pathLatLon[min(i + 1, pathLatLon.length - 1)];
+      // Long straight segments are indexed in pieces, one cell at a time.
+      final dx = (b[1] - a[1]) * _mPerLon;
+      final dy = (b[0] - a[0]) * 111320.0;
+      final pieces = max(1, (sqrt(dx * dx + dy * dy) / _cell).ceil());
+      for (var k = 0; k <= pieces; k++) {
+        final t = k / pieces;
+        final key = _key(
+          a[0] + (b[0] - a[0]) * t,
+          a[1] + (b[1] - a[1]) * t,
+        );
+        (_grid[key] ??= <int>{}).add(i);
+      }
+    }
+  }
+
+  final List<List<double>> pathLatLon;
+  final double maxMeters;
+  final Map<(int, int), Set<int>> _grid = {};
+  double _mPerLon = 111320;
+  double _cell = 100;
+
+  (int, int) _key(double lat, double lon) =>
+      ((lat * 111320.0 / _cell).floor(), (lon * _mPerLon / _cell).floor());
+
+  bool isNear(double lat, double lon) {
+    final center = _key(lat, lon);
+    for (var y = -2; y <= 2; y++) {
+      for (var x = -2; x <= 2; x++) {
+        final segments = _grid[(center.$1 + y, center.$2 + x)];
+        if (segments == null) continue;
+        for (final i in segments) {
+          if (_distanceToSegment(lat, lon, i) <= maxMeters) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  double _distanceToSegment(double lat, double lon, int i) {
+    final a = pathLatLon[i];
+    final b = pathLatLon[min(i + 1, pathLatLon.length - 1)];
+    final ax = (a[1] - lon) * _mPerLon;
+    final ay = (a[0] - lat) * 111320.0;
+    final dx = (b[1] - a[1]) * _mPerLon;
+    final dy = (b[0] - a[0]) * 111320.0;
+    final len2 = dx * dx + dy * dy;
+    final t = len2 < 1e-6 ? 0.0 : (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0);
+    final qx = ax + t * dx;
+    final qy = ay + t * dy;
+    return sqrt(qx * qx + qy * qy);
+  }
+}
+
 /// GeoJSON rings are [lon, lat].
 bool isInsideZone(double lat, double lon, EmissionZone zone) {
   if (zone.polygonCoordinates.isEmpty) return false;

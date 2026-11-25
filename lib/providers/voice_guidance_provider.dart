@@ -347,12 +347,14 @@ class VoiceGuidance {
   }
 
   String _maneuverEn(NavStep step) {
-    switch (step.type) {
+    switch (step.turnType) {
       case 'arrive':
         return 'you have arrived';
       case 'roundabout':
       case 'rotary':
         return 'enter the roundabout';
+      case 'exit roundabout':
+        return 'exit the roundabout';
       case 'merge':
         return 'merge';
       case 'fork':
@@ -363,9 +365,12 @@ class VoiceGuidance {
       case 'exit':
         return 'take the exit';
       case 'turn':
+        if (step.modifier.contains('uturn')) return 'make a U-turn';
+        if (step.modifier == 'straight') return 'continue straight';
+        if (step.modifier.contains('slight left')) return 'keep left';
+        if (step.modifier.contains('slight right')) return 'keep right';
         if (step.modifier.contains('left')) return 'turn left';
         if (step.modifier.contains('right')) return 'turn right';
-        if (step.modifier.contains('uturn')) return 'make a U-turn';
         return 'turn';
       default:
         return 'continue';
@@ -373,12 +378,14 @@ class VoiceGuidance {
   }
 
   String _maneuverNl(NavStep step) {
-    switch (step.type) {
+    switch (step.turnType) {
       case 'arrive':
         return 'je bent er';
       case 'roundabout':
       case 'rotary':
         return 'rij de rotonde op';
+      case 'exit roundabout':
+        return 'verlaat de rotonde';
       case 'merge':
         return 'voeg in';
       case 'fork':
@@ -391,9 +398,12 @@ class VoiceGuidance {
       case 'exit':
         return 'neem de afrit';
       case 'turn':
+        if (step.modifier.contains('uturn')) return 'keer om';
+        if (step.modifier == 'straight') return 'rechtdoor';
+        if (step.modifier.contains('slight left')) return 'houd links aan';
+        if (step.modifier.contains('slight right')) return 'houd rechts aan';
         if (step.modifier.contains('left')) return 'linksaf';
         if (step.modifier.contains('right')) return 'rechtsaf';
-        if (step.modifier.contains('uturn')) return 'keer om';
         return 'afslaan';
       default:
         return 'rechtdoor';

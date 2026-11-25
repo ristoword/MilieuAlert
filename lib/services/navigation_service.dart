@@ -74,6 +74,8 @@ class NavigationService {
         'toLon': toLon,
         'mode': mode.apiValue,
       },
+      // A route across countries is large: do not give up on it too early.
+      options: Options(receiveTimeout: const Duration(seconds: 60)),
     );
     final data = Map<String, dynamic>.from(response.data as Map);
     final rawAlts = (data['alternatives'] as List?) ?? const [];

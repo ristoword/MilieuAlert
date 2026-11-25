@@ -210,14 +210,17 @@ class LocationNotifier extends StateNotifier<LocationState> {
         return;
       }
 
-      final current = await Geolocator.getCurrentPosition(
-        locationSettings: _oneShotSettings,
-      );
-      _applyPosition(current);
-
+      // Listen first: a slow first fix (tunnel, garage) must not leave the
+      // map without a GPS stream.
       _listenToStream();
       _startWebKeepAlive();
       _startInterp();
+
+      final current = await Geolocator.getCurrentPosition(
+        locationSettings: _oneShotSettings,
+      );
+      if (!mounted) return;
+      _applyPosition(current);
 
       state = state.copyWith(tracking: true, clearError: true);
     } catch (e) {
@@ -261,15 +264,19 @@ class LocationNotifier extends StateNotifier<LocationState> {
   }
 
   /// Browsers may pause `watchPosition` on a hidden tab. Restart if the last
-  /// fix is stale (>3s) so meters and the puck keep moving.
+  /// fix is stale so meters and the puck keep moving. Phones get longer:
+  /// restarting every few seconds keeps the GPS from locking on again.
   void _startWebKeepAlive() {
+    const staleAfter = Duration(seconds: kIsWeb ? 3 : 15);
     _webKeepAlive?.cancel();
     _webKeepAlive = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || !state.tracking) return;
       final last = _lastFixAt;
       final stale = last == null ||
-          DateTime.now().difference(last) > const Duration(seconds: 3);
+          DateTime.now().difference(last) > staleAfter;
       if (!stale) return;
+      // One restart per stale period.
+      _lastFixAt = DateTime.now();
       startTracking(restart: true);
     });
   }
