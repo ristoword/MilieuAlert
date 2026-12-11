@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const path = require('path');
 
 const { runMigrations } = require('./db/migrate');
+const { appConfig } = require('./services/appConfig');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const aiRoutes = require('./routes/ai');
@@ -60,6 +61,12 @@ app.use(express.static(webBuildPath, {
   },
 }));
 
+// Feature switches the app reads at start (see services/appConfig.js).
+app.get('/api/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(appConfig());
+});
+
 app.get('/api/status', (req, res) => {
   res.json({
     name: 'MilieuAlert API',
@@ -90,6 +97,7 @@ app.get('/api/status', (req, res) => {
       'GET /api/zones/sync',
       'GET /api/zones/data',
       'GET /api/zones/coverage',
+      'GET /api/config',
       'GET /api/geo/cameras',
       'POST /api/hazards/report',
       'GET /api/hazards/nearby',
