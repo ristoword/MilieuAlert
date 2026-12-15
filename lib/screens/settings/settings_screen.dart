@@ -13,7 +13,10 @@ import '../../providers/voice_guidance_provider.dart';
 import '../../core/widgets/install_app_button.dart';
 import '../../core/widgets/paywall.dart';
 import '../../providers/entitlement_provider.dart';
+import '../../providers/push_provider.dart';
+import '../../l10n/hazard_strings.dart';
 import '../map/widgets/ai_assist_sheet.dart';
+import '../map/widgets/mapbox_drive_map.dart' show mapboxAvailable;
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -403,6 +406,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ),
+              const _PushAlertsCard(),
+              const _MapboxCard(),
               const SizedBox(height: 12),
               Card(
                 child: Padding(
@@ -704,3 +709,99 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
+/// Hidden until the build can receive notifications.
+class _PushAlertsCard extends ConsumerWidget {
+  const _PushAlertsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final push = ref.watch(pushProvider);
+    if (!push.available) return const SizedBox.shrink();
+    final text = HazardStrings.of(context);
+    final problem = push.problem;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        child: SwitchListTile(
+          secondary: const Icon(Icons.campaign_outlined),
+          title: Text(text.pushTitle),
+          subtitle: Text(
+            problem == null ? text.pushBody : text.pushProblem(problem.name),
+          ),
+          value: push.enabled,
+          onChanged: push.busy
+              ? null
+              : (v) => ref.read(pushProvider.notifier).setEnabled(v),
+        ),
+      ),
+    );
+  }
+}
+
+/// Switch between the Mapbox 3D map and the old map. Hidden when the build has
+/// no Mapbox token.
+class _MapboxCard extends ConsumerWidget {
+  const _MapboxCard();
+
+  static const _title = {
+    'it': 'Mappa 3D Mapbox (prova)',
+    'nl': '3D-kaart Mapbox (test)',
+    'de': '3D-Karte Mapbox (Test)',
+    'fr': 'Carte 3D Mapbox (essai)',
+    'en': 'Mapbox 3D map (test)',
+  };
+  static const _body = {
+    'it': 'Palazzi 3D e traffico più chiaro. Spegni per tornare alla mappa di prima.',
+    'nl': '3D-gebouwen en een duidelijkere kaart. Zet uit voor de oude kaart.',
+    'de': '3D-Gebäude und klarere Karte. Ausschalten für die alte Karte.',
+    'fr': 'Bâtiments 3D et carte plus claire. Désactivez pour l\'ancienne carte.',
+    'en': '3D buildings and a clearer map. Turn off for the old map.',
+  };
+  static const _cartoonTitle = {
+    'it': 'Stile cartoon colorato',
+    'nl': 'Kleurrijke cartoonstijl',
+    'de': 'Bunter Cartoon-Stil',
+    'fr': 'Style cartoon coloré',
+    'en': 'Colorful cartoon style',
+  };
+  static const _cartoonBody = {
+    'it': 'Palazzi colorati e strade marcate. Spegni per la mappa realistica.',
+    'nl': 'Gekleurde gebouwen en duidelijke wegen. Zet uit voor de realistische kaart.',
+    'de': 'Bunte Gebäude und klare Straßen. Ausschalten für die realistische Karte.',
+    'fr': 'Bâtiments colorés et routes marquées. Désactivez pour la carte réaliste.',
+    'en': 'Colored buildings and bold roads. Turn off for the realistic map.',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!mapboxAvailable) return const SizedBox.shrink();
+    final lang = Localizations.localeOf(context).languageCode;
+    final on = ref.watch(useMapboxProvider);
+    final cartoon = ref.watch(cartoonMapProvider);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        child: Column(
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.layers_outlined),
+              title: Text(_title[lang] ?? _title['en']!),
+              subtitle: Text(_body[lang] ?? _body['en']!),
+              value: on,
+              onChanged: (v) => ref.read(useMapboxProvider.notifier).set(v),
+            ),
+            if (on)
+              SwitchListTile(
+                secondary: const Icon(Icons.palette_outlined),
+                title: Text(_cartoonTitle[lang] ?? _cartoonTitle['en']!),
+                subtitle: Text(_cartoonBody[lang] ?? _cartoonBody['en']!),
+                value: cartoon,
+                onChanged: (v) =>
+                    ref.read(cartoonMapProvider.notifier).set(v),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

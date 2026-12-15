@@ -132,3 +132,16 @@ CREATE TABLE IF NOT EXISTS play_purchases (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Opt-in push alerts: last approximate area of a phone, short lived.
+CREATE TABLE IF NOT EXISTS push_devices (
+    device_id VARCHAR(64) PRIMARY KEY,
+    token TEXT NOT NULL,
+    lang VARCHAR(5) DEFAULT 'en',
+    lat DOUBLE PRECISION NOT NULL,
+    lon DOUBLE PRECISION NOT NULL,
+    area_expires_at TIMESTAMPTZ NOT NULL,
+    last_pushed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_push_devices_geo ON push_devices(lat, lon);

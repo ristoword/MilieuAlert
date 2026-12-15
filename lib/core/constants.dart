@@ -22,9 +22,6 @@ class AppConstants {
     defaultValue: 'https://milieualert-production.up.railway.app',
   );
 
-  // Map style
-  static const String osmStyleUrl =
-      'https://demotiles.maplibre.org/style.json';
   // Raster tiles via our backend proxy (OSM, or Carto/MapTiler/Stadia with key).
   // Never hit keyless Carto from the PWA (watermarked "API KEY REQUIRED").
   static const String osmTileUrl =

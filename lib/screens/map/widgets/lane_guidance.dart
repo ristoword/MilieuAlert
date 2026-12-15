@@ -62,6 +62,16 @@ class LaneGuidanceRow extends StatelessWidget {
   }
 }
 
+/// The arrows of one lane grow from the same stem, as painted on the road.
+/// Null for a single arrow, which centres itself.
+double? laneStemX(Size size, List<String> dirs) {
+  if (dirs.length < 2) return null;
+  final left = dirs.any((d) => d.toLowerCase().contains('left'));
+  final right = dirs.any((d) => d.toLowerCase().contains('right'));
+  final side = left == right ? 0.0 : (right ? 1.0 : -1.0);
+  return size.width / 2 - side * size.width * 0.14;
+}
+
 /// A road-marking arrow: straight stem, then a bend toward [dir]. Every point
 /// stays inside [size], so neighbouring lanes never overlap.
 ({
@@ -70,7 +80,7 @@ class LaneGuidanceRow extends StatelessWidget {
   Offset tip,
   Offset barbA,
   Offset barbB,
-}) laneArrowGeometry(Size size, String dir) {
+}) laneArrowGeometry(Size size, String dir, {double? stemX}) {
   final d = dir.toLowerCase();
   final side = d.contains('left') ? -1.0 : (d.contains('right') ? 1.0 : 0.0);
   final double degrees = side == 0
@@ -84,7 +94,10 @@ class LaneGuidanceRow extends StatelessWidget {
   const head = 6.5;
   const margin = 2.0;
   final cx = size.width / 2;
-  final base = Offset(cx - side * size.width * 0.14, size.height - margin);
+  final base = Offset(
+    stemX ?? cx - side * size.width * 0.14,
+    size.height - margin,
+  );
   final bend = Offset(
     base.dx,
     side == 0
@@ -163,18 +176,24 @@ class _LaneArrowPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke;
-      _paintIndication(canvas, size, dir, paint);
+      _paintIndication(canvas, size, dir, paint, laneStemX(size, dirs));
     }
   }
 
-  void _paintIndication(Canvas canvas, Size size, String raw, Paint paint) {
+  void _paintIndication(
+    Canvas canvas,
+    Size size,
+    String raw,
+    Paint paint,
+    double? stemX,
+  ) {
     final dir = raw.toLowerCase().trim();
     if (dir.contains('uturn') || dir.contains('u-turn')) {
       _paintUturn(canvas, size, paint, dir.contains('right'));
       return;
     }
 
-    final arrow = laneArrowGeometry(size, dir);
+    final arrow = laneArrowGeometry(size, dir, stemX: stemX);
     final path = Path()
       ..moveTo(arrow.base.dx, arrow.base.dy)
       ..lineTo(arrow.bend.dx, arrow.bend.dy)

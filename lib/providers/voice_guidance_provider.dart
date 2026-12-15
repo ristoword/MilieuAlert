@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/hazard_strings.dart';
 import '../models/navigation_models.dart';
 import '../models/zone_status.dart';
+import '../services/geo_utils.dart';
+import '../services/trip_arrival.dart';
 import '../services/tts_service.dart';
 import 'hazard_provider.dart';
 import 'location_provider.dart';
@@ -20,13 +23,19 @@ final ttsServiceProvider = Provider<TtsService>((ref) {
   return tts;
 });
 
-/// Keeps turn-by-turn and alert speech running while the map is open.
+/// Turn-by-turn and alert speech. During a trip it also runs in the background;
+/// otherwise only while the app is on screen.
 final voiceGuidanceProvider = Provider<VoiceGuidance>((ref) {
   final guidance = VoiceGuidance(ref);
   ref.listen<LocationState>(locationProvider, guidance.onLocation);
   ref.listen<HazardState>(hazardProvider, guidance.onHazards);
   ref.listen<NavigationState>(navigationProvider, guidance.onNavigation);
   ref.listen<ZoneEvent?>(zoneEventProvider, guidance.onZoneEvent);
+  final lifecycle = AppLifecycleListener(
+    onHide: guidance.onAppHidden,
+    onDetach: guidance.onAppClosed,
+  );
+  ref.onDispose(lifecycle.dispose);
   ref.onDispose(guidance.dispose);
   return guidance;
 });
@@ -40,6 +49,7 @@ class VoiceGuidance {
   final Map<String, _ProximityVoiceTracker> _proximityTrackers = {};
   String? _activeCameraTrackerId;
   String? _activeLezTrackerId;
+  late final TripArrival _arrival = TripArrival(onEnd: _endTrip);
 
   static const List<int> _proximityBuckets = [750, 400, 200, 100];
   /// Low emission zone heads-up: one far notice, one close notice.
@@ -49,7 +59,59 @@ class VoiceGuidance {
   TtsService get _tts => _ref.read(ttsServiceProvider);
   String get _lang => _ref.read(localeProvider).languageCode;
   void dispose() {
+    _arrival.reset();
     _tts.stop();
+  }
+
+  void onAppHidden() {
+    if (!_ref.read(navigationProvider).navigating) _tts.stop();
+  }
+
+  /// The app was closed, not just put in the background: end the trip too.
+  void onAppClosed() {
+    _arrival.reset();
+    if (_ref.read(navigationProvider).navigating) _endTrip();
+    _tts.stop();
+  }
+
+  void _endTrip() =>
+      _ref.read(navigationProvider.notifier).stopNavigation();
+
+  /// Silent in the background without a trip, and after arriving.
+  bool get _mayTalk =>
+      !_arrival.arrived &&
+      voiceAllowed(
+        navigating: _ref.read(navigationProvider).navigating,
+        lifecycle: WidgetsBinding.instance.lifecycleState,
+      );
+
+  void _checkArrival(
+      LocationState loc, LiveNavInfo? live, NavigationState nav) {
+    final dest = nav.destination;
+    final lat = loc.latitude;
+    final lon = loc.longitude;
+    if (live == null || dest == null || lat == null || lon == null) return;
+    // Leaving the car at a drop-off point is not the end: a walk follows.
+    if (nav.usingDropOff && !nav.walkLegActive) return;
+    final crow = haversineMeters(lat, lon, dest.lat, dest.lon);
+    final onArriveStep = live.currentStep?.type == 'arrive';
+    final reached = reachedDestination(
+      crowMeters: crow,
+      onArriveStep: onArriveStep,
+      metersToManeuver: live.metersToManeuver,
+      offRoute: live.offRoute,
+      accuracy: loc.accuracy,
+    );
+    // Say it before muting, unless the last turn prompt already did.
+    if (reached && !_arrival.arrived && !onArriveStep) {
+      _speak(
+        'turn-arrived',
+        _t(it: 'Sei arrivato', nl: 'Je bent er', en: 'You have arrived'),
+        critical: true,
+        skipCooldown: true,
+      );
+    }
+    _arrival.update(reached: reached, crowMeters: crow);
   }
 
   void onLocation(LocationState? prev, LocationState next) {
@@ -67,6 +129,10 @@ class VoiceGuidance {
           );
     }
     if (nav.navigating) {
+      if (_arrival.arrived) {
+        _checkArrival(next, live, nav);
+        return;
+      }
       if (nav.recalculating || live?.offRoute == true) {
         _speak(
           'reroute',
@@ -82,6 +148,7 @@ class VoiceGuidance {
         _spoken.remove('reroute');
         _maybeSpeakTurn(live, nav, speedMps: next.speed);
       }
+      _checkArrival(next, live, nav);
     }
     if (nav.mode.isCar) {
       _maybeSpeakCamera(live?.nextCamera, live?.nextCameraMeters);
@@ -136,6 +203,11 @@ class VoiceGuidance {
   }
 
   void onNavigation(NavigationState? prev, NavigationState next) {
+    if (!next.navigating ||
+        prev?.destination != next.destination ||
+        prev?.walkLegActive != next.walkLegActive) {
+      _arrival.reset();
+    }
     if (prev?.navigating == true && !next.navigating) {
       _spoken.removeWhere((k) =>
           k.startsWith('turn-') ||
@@ -446,7 +518,7 @@ class VoiceGuidance {
     bool critical = false,
     List<int> buckets = _proximityBuckets,
   }) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || !_mayTalk) return;
     if (meters > maxRange) {
       _clearProximityTracker(trackerId);
       return;
@@ -490,7 +562,7 @@ class VoiceGuidance {
     bool critical = false,
     bool skipCooldown = false,
   }) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || !_mayTalk) return;
     if (_spoken.contains(key)) return;
     final now = DateTime.now();
     if (!critical &&

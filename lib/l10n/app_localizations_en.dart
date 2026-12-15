@@ -560,7 +560,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paywallFeatureCameras =>
-      'Speed cameras, flitsers and community reports';
+      'Speed cameras and flitsers on your route';
 
   @override
   String get paywallFeatureEcoentry =>

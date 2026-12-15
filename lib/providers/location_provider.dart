@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../core/app_navigator.dart';
 import '../core/location_disclosure.dart';
+import '../l10n/hazard_strings.dart';
 import '../models/emission_zone.dart';
 import '../models/zone_status.dart';
 import '../services/geo_utils.dart';
@@ -102,7 +105,37 @@ class LocationNotifier extends StateNotifier<LocationState> {
   LiveGpsFix? _lastRaw;
   bool _disclosureDeclined = false;
   bool _disclosureInFlight = false;
+  bool _navigating = false;
+  bool _streamStarted = false;
+  Future<void> _streamQueue = Future.value();
   final ValueNotifier<LiveGpsFix?> liveFix = ValueNotifier(null);
+
+  /// While navigating, GPS (and with it voice guidance) keeps running when the
+  /// screen is locked or another app is in front. Android needs a foreground
+  /// service with a visible notification for that; it ends with the trip.
+  Future<void> setNavigating(bool navigating) async {
+    if (_navigating == navigating) return;
+    _navigating = navigating;
+    if (kIsWeb) return;
+    if (navigating && defaultTargetPlatform == TargetPlatform.android) {
+      // Without it the notification stays hidden (Android 13+). Navigation
+      // works either way.
+      try {
+        await Permission.notification.request();
+      } catch (_) {}
+    }
+    // Nothing to switch if tracking never started: it will use the new value.
+    if (!mounted || !_streamStarted) return;
+    await _listenToStream();
+  }
+
+  /// Android refuses to start a location service from the background, so the
+  /// stream is not rebuilt there during a trip.
+  bool get _mayRestartStream {
+    if (kIsWeb || !_navigating) return true;
+    final app = WidgetsBinding.instance.lifecycleState;
+    return app == null || app == AppLifecycleState.resumed;
+  }
 
   LocationSettings get _streamSettings {
     if (kIsWeb) {
@@ -118,6 +151,7 @@ class LocationNotifier extends StateNotifier<LocationState> {
           accuracy: LocationAccuracy.bestForNavigation,
           distanceFilter: 0,
           intervalDuration: const Duration(seconds: 1),
+          foregroundNotificationConfig: _navigating ? _tripNotification : null,
         );
       case TargetPlatform.iOS:
       case TargetPlatform.macOS:
@@ -126,6 +160,8 @@ class LocationNotifier extends StateNotifier<LocationState> {
           activityType: ActivityType.automotiveNavigation,
           distanceFilter: 0,
           pauseLocationUpdatesAutomatically: false,
+          allowBackgroundLocationUpdates: _navigating,
+          showBackgroundLocationIndicator: _navigating,
         );
       default:
         return const LocationSettings(
@@ -133,6 +169,18 @@ class LocationNotifier extends StateNotifier<LocationState> {
           distanceFilter: 0,
         );
     }
+  }
+
+  ForegroundNotificationConfig get _tripNotification {
+    final text = HazardStrings(_ref.read(localeProvider).languageCode);
+    return ForegroundNotificationConfig(
+      notificationTitle: text.tripNotificationTitle,
+      notificationText: text.tripNotificationText,
+      notificationChannelName: text.tripChannelName,
+      // Keeps the processor awake with the screen off.
+      enableWakeLock: true,
+      setOngoing: true,
+    );
   }
 
   LocationSettings get _oneShotSettings {
@@ -212,7 +260,7 @@ class LocationNotifier extends StateNotifier<LocationState> {
 
       // Listen first: a slow first fix (tunnel, garage) must not leave the
       // map without a GPS stream.
-      _listenToStream();
+      await _listenToStream();
       _startWebKeepAlive();
       _startInterp();
 
@@ -240,10 +288,24 @@ class LocationNotifier extends StateNotifier<LocationState> {
     setFollow(!state.follow);
   }
 
-  void _listenToStream() {
+  /// Reopens run one at a time: two at once would leave a stray listener that
+  /// keeps the old settings alive.
+  Future<void> _listenToStream() {
+    _streamStarted = true;
+    final next = _streamQueue.then((_) => _reopenStream());
+    _streamQueue = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _reopenStream() async {
+    if (!mounted) return;
     _restartTimer?.cancel();
     _restartTimer = null;
-    _sub?.cancel();
+    // The plugin reuses an open stream and ignores new settings: close first.
+    final old = _sub;
+    _sub = null;
+    await old?.cancel();
+    if (!mounted) return;
     _sub = Geolocator.getPositionStream(locationSettings: _streamSettings).listen(
       _applyPosition,
       onError: (Object e) {
@@ -258,7 +320,7 @@ class LocationNotifier extends StateNotifier<LocationState> {
     if (!mounted) return;
     _restartTimer?.cancel();
     _restartTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted) return;
+      if (!mounted || !_mayRestartStream) return;
       startTracking(restart: true);
     });
   }
@@ -270,7 +332,7 @@ class LocationNotifier extends StateNotifier<LocationState> {
     const staleAfter = Duration(seconds: kIsWeb ? 3 : 15);
     _webKeepAlive?.cancel();
     _webKeepAlive = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !state.tracking) return;
+      if (!mounted || !state.tracking || !_mayRestartStream) return;
       final last = _lastFixAt;
       final stale = last == null ||
           DateTime.now().difference(last) > staleAfter;

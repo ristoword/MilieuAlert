@@ -559,7 +559,7 @@ class AppLocalizationsNl extends AppLocalizations {
   String get paywallFeatureAlerts => 'Meldingen milieuzone / LEZ / ZTL';
 
   @override
-  String get paywallFeatureCameras => 'Flitsers, autovelox en community';
+  String get paywallFeatureCameras => 'Flitsers en autovelox op je route';
 
   @override
   String get paywallFeatureEcoentry =>

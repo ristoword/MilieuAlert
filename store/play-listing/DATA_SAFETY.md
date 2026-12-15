@@ -20,6 +20,17 @@ Privacy URL: https://milieualert-production.up.railway.app/privacy
 | Calendario / contatti | No | — | — | — | — | — |
 | ID dispositivo | ID dispositivo anonimo per voti/segnalazioni | Sì | No | No | Funzionalità app / anti-abuso | **No** |
 
+## Da aggiornare quando si attivano le notifiche ad app chiusa (1.0.13)
+
+- **ID dispositivo:** aggiungere il token Firebase Cloud Messaging (facoltativo, funzionalità app).
+- **Posizione approssimativa:** salvata 12 ore sul server solo se l'utente attiva l'opzione.
+- Google (Firebase) tratta il token come fornitore del servizio: non è una condivisione per pubblicità.
+
+## Dichiarato in Play Console il 19 nov 2026 (dopo rifiuto "Modulo Sicurezza dei dati non valido" del 18 nov)
+
+Raccolta dati: Sì. Crittografia in transito: Sì. Account: nome utente e password. URL eliminazione account: https://milieualert-production.up.railway.app/privacy.
+Tipi dichiarati (tutti "raccolti", nessuno "condiviso", nessuno trattato temporaneamente): Posizione approssimativa e esatta (richiesta, funzionalità app); ID dispositivo (richiesto, funzionalità app + prevenzione frodi); Nome, Email, ID utente (facoltativi, funzionalità app + gestione account); Cronologia acquisti (facoltativa, funzionalità app).
+
 ## Domande ricorrenti Console
 
 - **I dati sono venduti?** No.

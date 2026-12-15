@@ -115,6 +115,90 @@ class HazardStrings {
           ? 'Locatie nodig om te melden'
           : 'Location needed to report';
 
+  /// Why a report was not accepted ([status] is the HTTP code, if any).
+  String reportFailed(String? status) {
+    if (status == '429') {
+      return _it
+          ? 'Troppe segnalazioni, riprova più tardi'
+          : _nl
+              ? 'Te veel meldingen, probeer het later opnieuw'
+              : 'Too many reports, try again later';
+    }
+    if (status == '409') {
+      return _it
+          ? 'Altri conducenti hanno indicato che non esiste'
+          : _nl
+              ? 'Andere bestuurders gaven aan dat dit niet bestaat'
+              : 'Other drivers marked this as not there';
+    }
+    return _it
+        ? 'Segnalazione non inviata, controlla la connessione'
+        : _nl
+            ? 'Melding niet verstuurd, controleer je verbinding'
+            : 'Report not sent, check your connection';
+  }
+
+  String get tripNotificationTitle => _it
+      ? 'Navigazione in corso'
+      : _nl
+          ? 'Navigatie actief'
+          : _de
+              ? 'Navigation läuft'
+              : _fr
+                  ? 'Navigation en cours'
+                  : 'Navigation in progress';
+
+  String get tripNotificationText => _it
+      ? 'MilieuAlert usa la posizione per guidarti. Termina il viaggio per fermarla.'
+      : _nl
+          ? 'MilieuAlert gebruikt je locatie om je te leiden. Stop de rit om dit te beëindigen.'
+          : _de
+              ? 'MilieuAlert nutzt deinen Standort zur Führung. Beende die Fahrt, um dies zu stoppen.'
+              : _fr
+                  ? 'MilieuAlert utilise votre position pour vous guider. Terminez le trajet pour l’arrêter.'
+                  : 'MilieuAlert uses your location to guide you. End the trip to stop it.';
+
+  String get tripChannelName => _it
+      ? 'Navigazione'
+      : _nl
+          ? 'Navigatie'
+          : 'Navigation';
+
+  String get pushTitle => _it
+      ? 'Avvisi ad app chiusa'
+      : _nl
+          ? 'Meldingen als de app dicht is'
+          : 'Alerts when the app is closed';
+
+  String get pushBody => _it
+      ? 'Ricevi le segnalazioni entro 10 km dall’ultima zona. Uscendo dall’app salviamo sul server la posizione approssimata (circa 1 km) per 12 ore. Spegnendo, la cancelliamo.'
+      : _nl
+          ? 'Ontvang meldingen binnen 10 km van je laatste gebied. Bij het verlaten van de app bewaren we je locatie bij benadering (ongeveer 1 km) 12 uur op de server. Uitzetten wist die.'
+          : 'Get reports within 10 km of your last area. When you leave the app we keep your approximate location (about 1 km) on our server for 12 hours. Switching off deletes it.';
+
+  String pushProblem(String problem) {
+    switch (problem) {
+      case 'permission':
+        return _it
+            ? 'Consenti le notifiche nelle impostazioni del telefono'
+            : _nl
+                ? 'Sta meldingen toe in de telefooninstellingen'
+                : 'Allow notifications in your phone settings';
+      case 'location':
+        return _it
+            ? 'Serve prima la posizione: apri la mappa e riprova'
+            : _nl
+                ? 'Eerst is je locatie nodig: open de kaart en probeer opnieuw'
+                : 'Location needed first: open the map and try again';
+      default:
+        return _it
+            ? 'Servizio non disponibile, riprova più tardi'
+            : _nl
+                ? 'Dienst niet beschikbaar, probeer het later opnieuw'
+                : 'Service unavailable, try again later';
+    }
+  }
+
   String get toggle3d => '3D';
   String get toggle2d => '2D';
 

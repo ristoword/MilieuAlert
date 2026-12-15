@@ -56,12 +56,12 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
         );
     if (!mounted) return;
     setState(() => _busy = false);
+    final message = report != null
+        ? l10n.reported
+        : l10n.reportFailed(ref.read(hazardProvider).error);
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(report == null ? l10n.needLocation : l10n.reported),
-      ),
-    );
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

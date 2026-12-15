@@ -1067,7 +1067,7 @@ abstract class AppLocalizations {
   /// No description provided for @paywallFeatureCameras.
   ///
   /// In it, this message translates to:
-  /// **'Autovelox, flitsers e community'**
+  /// **'Autovelox e flitsers sul percorso'**
   String get paywallFeatureCameras;
 
   /// No description provided for @paywallFeatureEcoentry.

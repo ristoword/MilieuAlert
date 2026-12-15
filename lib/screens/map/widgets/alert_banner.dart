@@ -169,7 +169,7 @@ class ZoneEventBanner extends StatelessWidget {
               Flexible(
                 child: Text(
                   _text(lang),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
                     fontSize: 12.5,

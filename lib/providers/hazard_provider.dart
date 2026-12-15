@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +10,7 @@ import '../models/navigation_models.dart';
 import '../services/geo_utils.dart';
 import '../services/hazard_service.dart';
 import 'auth_provider.dart';
+import 'entitlement_provider.dart';
 import 'location_provider.dart';
 import 'settings_provider.dart';
 
@@ -49,6 +51,34 @@ class HazardState {
   }
 }
 
+/// How close a report must be to be announced to the driver.
+const double kHazardAnnounceMeters = 1200;
+
+/// Alerts to show and speak after a fetch. A report is announced the first time
+/// it is close, whether it is new or the driver is only now reaching it. Alerts
+/// already on screen get the fresh distance, and leave when the report is gone.
+List<HazardReport> mergeIncoming({
+  required List<HazardReport> reports,
+  required List<HazardReport> previous,
+  required Set<String> announced,
+}) {
+  final byId = {
+    for (final r in reports)
+      if (!r.hiddenByVotes && !r.isExpired) r.id: r,
+  };
+  bool close(HazardReport r) =>
+      (r.distanceMeters ?? double.infinity) <= kHazardAnnounceMeters;
+  final fresh = [
+    for (final r in byId.values)
+      if (close(r) && announced.add(r.id)) r,
+  ];
+  final kept = [
+    for (final r in previous)
+      if (byId[r.id] case final now? when close(now)) now,
+  ];
+  return [...fresh, ...kept].take(4).toList();
+}
+
 final hazardServiceProvider = Provider<HazardService>((ref) {
   return HazardService();
 });
@@ -72,7 +102,7 @@ class HazardNotifier extends StateNotifier<HazardState> {
   final HazardService _service = HazardService();
   Timer? _poll;
   DateTime? _lastOsmAt;
-  final Set<String> _seenIds = {};
+  final Set<String> _announced = {};
   late String _deviceId;
   double? _lat;
   double? _lon;
@@ -97,6 +127,12 @@ class HazardNotifier extends StateNotifier<HazardState> {
     _poll = null;
   }
 
+  /// Speed cameras are a premium feature; driver reports are not.
+  void subscriptionChanged() {
+    _lastOsmAt = null;
+    unawaited(refresh());
+  }
+
   void updateAnchor(double lat, double lon) {
     _lat = lat;
     _lon = lon;
@@ -115,23 +151,11 @@ class HazardNotifier extends StateNotifier<HazardState> {
         token: _token,
         deviceId: _deviceId,
       );
-      final incoming = <HazardReport>[];
-      if (_seenIds.isEmpty) {
-        for (final r in reports) {
-          _seenIds.add(r.id);
-        }
-      } else {
-        for (final r in reports) {
-          if (_seenIds.add(r.id) &&
-              (r.distanceMeters ?? 99999) <= 1200) {
-            incoming.add(r);
-          }
-        }
-      }
-      var cameras = state.cameras;
+      final premiumCameras = !_ref.read(entitlementProvider).navigatorOnly;
+      var cameras = premiumCameras ? state.cameras : const <SpeedCamera>[];
       final osmStale = _lastOsmAt == null ||
           DateTime.now().difference(_lastOsmAt!) > const Duration(seconds: 50);
-      if (osmStale) {
+      if (premiumCameras && osmStale) {
         try {
           cameras = await _service.osmAndCommunityCameras(
             minLat: lat - 0.04,
@@ -146,10 +170,11 @@ class HazardNotifier extends StateNotifier<HazardState> {
       state = state.copyWith(
         reports: reports.where((r) => !r.hiddenByVotes && !r.isExpired).toList(),
         cameras: cameras,
-        incoming: [...incoming, ...state.incoming]
-            .where((r) => !r.hiddenByVotes)
-            .take(4)
-            .toList(),
+        incoming: mergeIncoming(
+          reports: reports,
+          previous: state.incoming,
+          announced: _announced,
+        ),
         lastFetchedAt: DateTime.now(),
         clearError: true,
       );
@@ -172,8 +197,8 @@ class HazardNotifier extends StateNotifier<HazardState> {
     HazardReport? best;
     double bestD = 1200;
     for (final r in state.reports) {
-      final d = r.distanceMeters ??
-          haversineMeters(lat, lon, r.lat, r.lon);
+      // From where the car is now, not from where the list was downloaded.
+      final d = haversineMeters(lat, lon, r.lat, r.lon);
       if (d > bestD) continue;
       if (r.hiddenByVotes || r.isExpired) continue;
       if (heading != null &&
@@ -187,7 +212,7 @@ class HazardNotifier extends StateNotifier<HazardState> {
           )) {
         continue;
       }
-      best = r;
+      best = r.withDistance(d);
       bestD = d;
     }
     return best;
@@ -211,7 +236,8 @@ class HazardNotifier extends StateNotifier<HazardState> {
         token: _token,
         deviceId: _deviceId,
       );
-      _seenIds.add(report.id);
+      // The driver's own report is not announced back to them.
+      _announced.add(report.id);
       if (!mounted) return report;
       final reports = [report, ...state.reports.where((r) => r.id != report.id)];
       state = state.copyWith(sending: false, reports: reports);
@@ -219,7 +245,9 @@ class HazardNotifier extends StateNotifier<HazardState> {
       return report;
     } catch (e) {
       if (!mounted) return null;
-      state = state.copyWith(sending: false, error: e.toString());
+      // The HTTP status tells the sheet what to say.
+      final status = e is DioException ? e.response?.statusCode : null;
+      state = state.copyWith(sending: false, error: '${status ?? 'network'}');
       return null;
     }
   }

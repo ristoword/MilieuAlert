@@ -35,7 +35,12 @@ final screenWakeLockProvider = Provider<void>((ref) {
     await releaseScreenWakeLock();
   }
 
-  ref.listen<NavigationState>(navigationProvider, (_, __) {
+  ref.listen<NavigationState>(navigationProvider, (previous, next) {
+    if (previous?.navigating != next.navigating) {
+      unawaited(
+        ref.read(locationProvider.notifier).setNavigating(next.navigating),
+      );
+    }
     sync();
   });
   ref.listen<LocationState>(locationProvider, (_, __) {

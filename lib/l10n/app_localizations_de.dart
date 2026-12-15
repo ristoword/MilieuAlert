@@ -560,7 +560,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get paywallFeatureAlerts => 'Warnungen Milieuzone / LEZ / ZTL';
 
   @override
-  String get paywallFeatureCameras => 'Blitzer, Autovelox und Community';
+  String get paywallFeatureCameras => 'Blitzer auf deiner Route';
 
   @override
   String get paywallFeatureEcoentry => 'EcoEntry, Drop-off, KI, Favoriten, POI';

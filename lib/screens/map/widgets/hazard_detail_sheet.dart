@@ -107,8 +107,12 @@ class _HazardDetailSheetState extends ConsumerState<HazardDetailSheet> {
   }
 
   Future<void> _load() async {
-    final list =
-        await ref.read(hazardProvider.notifier).comments(widget.report.id);
+    var list = const <HazardComment>[];
+    try {
+      list = await ref.read(hazardProvider.notifier).comments(widget.report.id);
+    } catch (_) {
+      // Offline: show the report without comments instead of spinning.
+    }
     if (!mounted) return;
     setState(() {
       _comments = list;

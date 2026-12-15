@@ -26,7 +26,8 @@ EcoEntry legt jouw voertuig (Euro 2 tot Euro 5 en brandstof) naast de zone op de
 Wat de app doet
 • Turn-by-turn navigatie met spraak
 • Geofence-alerts vóór een lage-emissiezone (inclusief GPS op de achtergrond tijdens het rijden)
-• Flitsers en autovelox op het resterende traject; community-meldingen van flitsers/incidenten
+• Flitsers en autovelox op het resterende traject
+• Gratis meldingen tussen bestuurders (flitsers, ongevallen, files)
 • Steden waarnaar bestuurders écht navigeren: Amsterdam, Rotterdam, Utrecht, Antwerpen, Brussel, Milano Area B, Paris ZFE, London ULEZ
 • Optioneel account om voertuig en voorkeuren te bewaren
 

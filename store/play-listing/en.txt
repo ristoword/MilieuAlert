@@ -26,7 +26,8 @@ EcoEntry matches your vehicle (Euro 2, Euro 3, Euro 4, Euro 5 and fuel) to the z
 What it does
 • Turn-by-turn GPS with voice guidance
 • Geofence alerts before a low-emission zone (including background GPS while driving)
-• Speed cameras on the remaining route (autovelox / flitsers); community camera/incident reports
+• Speed cameras on the remaining route (autovelox / flitsers)
+• Free driver-to-driver reports (cameras, accidents, traffic jams)
 • Cities drivers actually search: Amsterdam, Rotterdam, Utrecht, Antwerp, Brussels, Milan Area B, Paris ZFE, London ULEZ
 • Optional account to save your vehicle and preferences
 

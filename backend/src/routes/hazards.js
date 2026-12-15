@@ -22,6 +22,8 @@ const {
   SUPPRESS_WINDOW_MS,
 } = require('../services/hazards');
 
+const { notifyNearby } = require('../services/push');
+
 const router = express.Router();
 
 const reportLimiter = rateLimit({
@@ -209,6 +211,10 @@ router.post('/report', optionalAuth, reportLimiter, async (req, res) => {
     const report = toPublicReport(inserted.rows[0], { lat, lon });
     broadcastHazard('hazard', report);
     res.status(201).json({ report, merged: false });
+    // After the answer: notifications must never slow down or fail a report.
+    notifyNearby(pool, report, deviceId).catch((err) =>
+      console.error('push notify failed:', err.message)
+    );
   } catch (err) {
     console.error('hazard report failed:', err.message);
     res.status(500).json({ error: 'Failed to save report' });

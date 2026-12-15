@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const path = require('path');
 
 const { runMigrations } = require('./db/migrate');
+const { appConfig } = require('./services/appConfig');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const aiRoutes = require('./routes/ai');
@@ -13,6 +14,7 @@ const tripRoutes = require('./routes/trips');
 const zoneRoutes = require('./routes/zones');
 const geoRoutes = require('./routes/geo');
 const hazardRoutes = require('./routes/hazards');
+const pushRoutes = require('./routes/push');
 const billingRoutes = require('./routes/billing');
 const adminRoutes = require('./routes/admin');
 const seo = require('./seo');
@@ -31,7 +33,8 @@ app.use(express.json({ limit: '10mb' }));
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 250,
+  // Navigation polls hazards and route conditions; 250 ran out while driving.
+  max: 900,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -58,6 +61,12 @@ app.use(express.static(webBuildPath, {
     }
   },
 }));
+
+// Feature switches the app reads at start (see services/appConfig.js).
+app.get('/api/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(appConfig());
+});
 
 app.get('/api/status', (req, res) => {
   res.json({
@@ -89,6 +98,7 @@ app.get('/api/status', (req, res) => {
       'GET /api/zones/sync',
       'GET /api/zones/data',
       'GET /api/zones/coverage',
+      'GET /api/config',
       'GET /api/geo/cameras',
       'POST /api/hazards/report',
       'GET /api/hazards/nearby',
@@ -123,6 +133,7 @@ app.use('/api/trips', tripRoutes);
 app.use('/api/zones', zoneRoutes);
 app.use('/api/geo', geoRoutes);
 app.use('/api/hazards', hazardRoutes);
+app.use('/api/push', pushRoutes);
 
 // SPA fallback - Flutter app at / and client routes. Locale + privacy stay on Express.
 app.get('*', (req, res, next) => {

@@ -375,7 +375,7 @@
   "complimentaryAccount": "Account omaggio — accesso completo",
   "premiumUnlockedFeatures": "Milieuzone, autovelox, EcoEntry sbloccati",
   "paywallFeatureAlerts": "Allerte milieuzone / LEZ / ZTL",
-  "paywallFeatureCameras": "Autovelox, flitsers e community",
+  "paywallFeatureCameras": "Autovelox e flitsers sul percorso",
   "paywallFeatureEcoentry": "EcoEntry, drop-off, AI, preferiti, POI",
   "playBillingLine": "Google Play: {productId} · {price} €/mese",
   "@playBillingLine": {

@@ -160,7 +160,7 @@
   "complimentaryAccount": "Compte offert — accès complet",
   "premiumUnlockedFeatures": "Milieuzone, autovelox et EcoEntry débloqués",
   "paywallFeatureAlerts": "Alertes milieuzone / LEZ / ZTL",
-  "paywallFeatureCameras": "Autovelox, flitsers et communauté",
+  "paywallFeatureCameras": "Radars sur votre itinéraire",
   "paywallFeatureEcoentry": "EcoEntry, drop-off, IA, favoris, POI",
   "playBillingLine": "Google Play : {productId} · {price} €/mois",
   "paywallTrialHintShort": "1,99 €/mois : milieuzone, autovelox, EcoEntry.",

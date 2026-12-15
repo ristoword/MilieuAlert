@@ -29,6 +29,9 @@ import '../../providers/navigation_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/voice_guidance_provider.dart';
 import '../../providers/wake_lock_provider.dart';
+import '../../services/wake_lock.dart';
+import '../../providers/push_provider.dart';
+import '../../providers/remote_config_provider.dart';
 import '../../providers/zone_event_provider.dart';
 import '../../providers/zone_provider.dart';
 import '../../providers/entitlement_provider.dart';
@@ -46,6 +49,7 @@ import 'widgets/hazard_detail_sheet.dart';
 import 'widgets/incident_banners.dart';
 import 'widgets/map_compass.dart';
 import 'widgets/map_pins.dart';
+import 'widgets/mapbox_drive_map.dart';
 import 'widgets/parking_prompt.dart';
 import 'widgets/report_sheet.dart';
 import 'widgets/search_sheet.dart';
@@ -112,6 +116,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   double? _lastRouteBearing;
   LatLng? _lastAutoCenter;
   double? _pendingZoom;
+  // Mapbox map: bumped to show the whole route.
+  int _mbxOverviewSeq = 0;
+  bool get _useMapbox {
+    final remote = ref.read(remoteMapboxProvider);
+    return mapboxAvailable &&
+        ref.read(useMapboxProvider) &&
+        remote.ready &&
+        remote.allowed;
+  }
   Timer? _northUpPeek;
   Timer? _followResume;
   static const _followResumeDelay = Duration(seconds: 5);
@@ -177,12 +190,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ref.read(liveHudProvider);
       ref.read(entitlementProvider.notifier).refresh();
       final loc = ref.read(locationProvider);
-      if (!ref.read(entitlementProvider).navigatorOnly) {
-        ref.read(hazardProvider.notifier).start(
-              lat: loc.latitude,
-              lon: loc.longitude,
-            );
-      }
+      // Driver reports are free for everybody.
+      ref.read(hazardProvider.notifier).start(
+            lat: loc.latitude,
+            lon: loc.longitude,
+          );
       if (widget.openNavigation) _enterNavMode();
     });
   }
@@ -191,6 +203,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(locationProvider.notifier).startTracking(restart: true);
+      unawaited(ref.read(remoteMapboxProvider.notifier).refresh());
+      // Back from another app: ask again for the screen to stay on.
+      if (ref.read(navigationProvider).navigating) {
+        unawaited(acquireScreenWakeLock());
+      }
+    } else if (state == AppLifecycleState.paused) {
+      // Does nothing unless the user switched on alerts for a closed app.
+      unawaited(ref.read(pushProvider.notifier).saveLastArea());
     }
   }
 
@@ -341,6 +361,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   void _fitRoute(List<LatLng> route) {
     if (route.length < 2) return;
+    if (_useMapbox) {
+      setState(() => _mbxOverviewSeq++);
+      return;
+    }
     _withProgrammaticCamera(() {
       _mapController.fitCamera(
         CameraFit.coordinates(
@@ -592,6 +616,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
+  /// The driver moved the Mapbox map: stop following, like on the old map.
+  void _onMapboxGesture() {
+    if (!ref.read(locationProvider).follow) return;
+    _cancelNorthUpPeek();
+    ref.read(locationProvider.notifier).setFollow(false);
+    if (_wantsCourseUp(ref.read(navigationProvider))) {
+      _scheduleFollowResume();
+    }
+  }
+
   Widget _recenterButton(bool follow) {
     return _RoundMapButton(
       icon: follow ? Icons.gps_fixed : Icons.gps_not_fixed,
@@ -601,7 +635,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
-  Widget _sideMapButtons(bool follow, bool premium) {
+  Widget _sideMapButtons(bool follow) {
     final l10n = HazardStrings.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -625,13 +659,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         _RoundMapButton(
           icon: Icons.campaign_outlined,
           tooltip: l10n.nearbyFeed,
-          onTap: () {
-            if (!premium) {
-              showPaywallSheet(context);
-              return;
-            }
-            showHazardFeedSheet(context);
-          },
+          onTap: () => showHazardFeedSheet(context),
         ),
         const SizedBox(height: 8),
         _RoundMapButton(
@@ -648,21 +676,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
           elevation: 3,
           child: InkWell(
             customBorder: const CircleBorder(),
-            onTap: () {
-              if (!premium) {
-                showPaywallSheet(context);
-                return;
-              }
-              showHazardReportSheet(context, ref);
-            },
-            child: SizedBox(
+            onTap: () => showHazardReportSheet(context, ref),
+            child: const SizedBox(
               width: 56,
               height: 56,
-              child: Icon(
-                premium ? Icons.add : Icons.lock_outline,
-                color: Colors.white,
-                size: 32,
-              ),
+              child: Icon(Icons.add, color: Colors.white, size: 32),
             ),
           ),
         ),
@@ -715,6 +733,20 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final follow = ref.watch(locationProvider.select((s) => s.follow));
     ref.watch(voiceGuidanceProvider);
     ref.watch(screenWakeLockProvider);
+    // A trip may end with the screen locked: remember where it ended.
+    ref.listen<bool>(navigationProvider.select((s) => s.navigating),
+        (was, now) {
+      if (was == true && !now) {
+        // The trip can also end on its own, on arrival.
+        _originCtrl.text = l10nOf(context).myLocation;
+        _destCtrl.clear();
+        unawaited(ref.read(pushProvider.notifier).saveLastArea());
+      }
+    });
+    // Speed-camera data depends on the subscription: refresh when it changes.
+    ref.listen<bool>(navigatorOnlyProvider, (_, __) {
+      _hazards.subscriptionChanged();
+    });
     final entitlement = ref.watch(entitlementProvider);
     final premium = entitlement.fullAccess;
     ref.listen<LiveHudController>(liveHudProvider, (_, __) {
@@ -725,6 +757,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _syncCameraToLiveFix(fix);
     });
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final remoteMbx = ref.watch(remoteMapboxProvider);
+    final useMbx = mapboxAvailable &&
+        ref.watch(useMapboxProvider) &&
+        remoteMbx.ready &&
+        remoteMbx.allowed;
     final topPad = MediaQuery.of(context).padding.top;
 
     ref.listen(navigationProvider, (prev, next) {
@@ -838,6 +875,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
       bottomNavigationBar: const MainBottomNav(),
       body: Stack(
         children: [
+          if (useMbx)
+            MapboxDriveMap(
+              follow: follow,
+              headingUp: _headingUp,
+              tilt3d: _tilt3d,
+              isDark: isDark,
+              cartoon: ref.watch(cartoonMapProvider),
+              zones: zonesAsync.valueOrNull ?? const <EmissionZone>[],
+              zonesOnRoute: nav.zonesOnRoute,
+              showZones: premium,
+              overviewSeq: _mbxOverviewSeq,
+              onUserGesture: _onMapboxGesture,
+              onOpenHazard: showHazardDetailSheet,
+            )
+          else
           DriverMapFrame(
             tilted: _tilt3d,
             child: FlutterMap(
@@ -986,8 +1038,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     ),
                   ),
               ]),
-              if (premium)
-                _HazardPinsLayer(onOpenHazard: showHazardDetailSheet),
+              _HazardPinsLayer(onOpenHazard: showHazardDetailSheet),
               _LivePuckLayer(headingUp: _headingUp),
               if (!_tilt3d)
                 const RichAttributionWidget(
@@ -999,7 +1050,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ),
           ),
           // The tilted map pushes its own credit off screen.
-          if (_tilt3d)
+          if (_tilt3d && !useMbx)
             const Positioned(
               left: 8,
               bottom: 2,
@@ -1050,7 +1101,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     alignment: Alignment.centerRight,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: _sideMapButtons(follow, premium),
+                      child: _sideMapButtons(follow),
                     ),
                   ),
                   const PaywallBanner(),
@@ -1173,7 +1224,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     alignment: Alignment.centerRight,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: _sideMapButtons(follow, premium),
+                      child: _sideMapButtons(follow),
                     ),
                   ),
                   const ParkingArrivalCard(),
@@ -1404,7 +1455,7 @@ class _HazardPinsLayer extends ConsumerWidget {
     final markers = <Marker>[];
     // Traffic lights on the route (car only), drawn under the other pins.
     if (nav.mode.isCar && nav.hasRoute) {
-      for (final s in nav.signals) {
+      for (final s in junctionSignals(nav.signals, nav.route)) {
         markers.add(
           Marker(
             point: s,
@@ -1527,13 +1578,9 @@ class _LiveAlertHost extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!premium) {
-      return const TransientAlertSlot(candidates: []);
-    }
     final hud = ref.watch(liveHudProvider);
     final nav = ref.watch(navigationProvider);
     final hazards = ref.watch(hazardProvider);
-    final ai = ref.watch(aiAssistProvider);
     final live = hud.snapshot.live;
     final zone = hud.snapshot.nearestZone;
     final nextCamera = live?.nextCamera;
@@ -1553,6 +1600,18 @@ class _LiveAlertHost extends ConsumerWidget {
               heading: fix.heading,
             )
         : null;
+    if (!premium) {
+      return TransientAlertSlot(
+        candidates: _crowdCandidates(
+          ref: ref,
+          context: context,
+          hazards: hazards,
+          crowdUpcoming: crowdUpcoming,
+          crowdL10n: crowdL10n,
+        ),
+      );
+    }
+    final ai = ref.watch(aiAssistProvider);
     return TransientAlertSlot(
       candidates: _candidates(
         ref: ref,
@@ -1568,6 +1627,53 @@ class _LiveAlertHost extends ConsumerWidget {
         crowdL10n: crowdL10n,
       ),
     );
+  }
+
+  /// Alerts coming from other drivers.
+  List<TransientAlert> _crowdCandidates({
+    required WidgetRef ref,
+    required BuildContext context,
+    required HazardState hazards,
+    required HazardReport? crowdUpcoming,
+    required HazardStrings crowdL10n,
+  }) {
+    TransientAlert alert(
+      String id,
+      int priority,
+      HazardReport report, {
+      VoidCallback? onDismiss,
+    }) =>
+        TransientAlert(
+          id: id,
+          priority: priority,
+          child: CrowdHazardBanner(
+            title: crowdL10n.bannerTitle(
+              report.type,
+              formatDistance(report.distanceMeters),
+            ),
+            subtitle:
+                '${crowdL10n.aDriver} · ${crowdL10n.timeAgo(report.createdAt)}',
+            icon: hazardIcon(report.type),
+            color: hazardColor(report.type),
+            onTap: () => showHazardDetailSheet(context, report),
+            onDismiss: onDismiss,
+          ),
+        );
+
+    return [
+      if (crowdUpcoming != null)
+        alert('crowd:${crowdUpcoming.id}', 95, crowdUpcoming),
+      for (final incoming in hazards.incoming)
+        if (incoming.id != crowdUpcoming?.id)
+          alert(
+            'in:${incoming.id}',
+            100,
+            incoming,
+            onDismiss: () => ref
+                .read(hazardProvider.notifier)
+                .dismissIncoming(incoming.id),
+          ),
+    ];
   }
 
   List<TransientAlert> _candidates({
@@ -1647,44 +1753,16 @@ class _LiveAlertHost extends ConsumerWidget {
         ),
       ));
     }
-    if (crowdUpcoming != null &&
-        (!showCameraBanner || !crowdUpcoming.type.isCamera)) {
-      out.add(TransientAlert(
-        id: 'crowd:${crowdUpcoming.id}',
-        priority: 95,
-        child: CrowdHazardBanner(
-          title: crowdL10n.bannerTitle(
-            crowdUpcoming.type,
-            formatDistance(crowdUpcoming.distanceMeters),
-          ),
-          subtitle:
-              '${crowdL10n.aDriver} · ${crowdL10n.timeAgo(crowdUpcoming.createdAt)}',
-          icon: hazardIcon(crowdUpcoming.type),
-          color: hazardColor(crowdUpcoming.type),
-          onTap: () => showHazardDetailSheet(context, crowdUpcoming),
-        ),
-      ));
-    }
-    for (final incoming in hazards.incoming) {
-      if (incoming.id == crowdUpcoming?.id) continue;
-      out.add(TransientAlert(
-        id: 'in:${incoming.id}',
-        priority: 100,
-        child: CrowdHazardBanner(
-          title: crowdL10n.bannerTitle(
-            incoming.type,
-            formatDistance(incoming.distanceMeters),
-          ),
-          subtitle:
-              '${crowdL10n.aDriver} · ${crowdL10n.timeAgo(incoming.createdAt)}',
-          icon: hazardIcon(incoming.type),
-          color: hazardColor(incoming.type),
-          onTap: () => showHazardDetailSheet(context, incoming),
-          onDismiss: () =>
-              ref.read(hazardProvider.notifier).dismissIncoming(incoming.id),
-        ),
-      ));
-    }
+    out.addAll(_crowdCandidates(
+      ref: ref,
+      context: context,
+      hazards: hazards,
+      // The camera banner already covers a camera report.
+      crowdUpcoming: showCameraBanner && crowdUpcoming?.type.isCamera == true
+          ? null
+          : crowdUpcoming,
+      crowdL10n: crowdL10n,
+    ));
     if (guiding && nav.zonesOnRoute.isNotEmpty) {
       out.add(TransientAlert(
         id: 'routezones:${nav.zonesOnRoute.map((z) => z.id).join(',')}',

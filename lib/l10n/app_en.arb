@@ -160,7 +160,7 @@
   "complimentaryAccount": "Complimentary account — full access",
   "premiumUnlockedFeatures": "Milieuzone, speed cameras and EcoEntry unlocked",
   "paywallFeatureAlerts": "Milieuzone / LEZ / ZTL alerts",
-  "paywallFeatureCameras": "Speed cameras, flitsers and community reports",
+  "paywallFeatureCameras": "Speed cameras and flitsers on your route",
   "paywallFeatureEcoentry": "EcoEntry, drop-off, AI, favourites, POI",
   "playBillingLine": "Google Play: {productId} · €{price}/month",
   "paywallTrialHintShort": "€1.99/month: milieuzone, speed cameras, EcoEntry.",

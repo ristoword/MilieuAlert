@@ -1,7 +1,7 @@
 name: milieu_alert
 description: MilieuAlert - Low Emission Zone warnings for drivers
 publish_to: 'none'
-version: 1.0.10+12
+version: 1.0.17+20
 
 environment:
   sdk: ^3.13.0
@@ -13,7 +13,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: any
-  maplibre_gl: ^0.26.2
+  mapbox_maps_flutter: ^3.37.0
   tracelet: ^3.8.7
   flutter_tts: ^4.2.0
   audio_service: ^0.18.17
@@ -38,6 +38,9 @@ dependencies:
   http: ^1.2.0
   in_app_purchase: ^3.2.3
   url_launcher: ^6.3.1
+  wakelock_plus: ^1.8.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
@@ -52,3 +55,4 @@ flutter:
   assets:
     - assets/icon/
     - assets/splash/
+    - assets/map/

@@ -3,10 +3,11 @@ const OpenAI = require('openai');
 const pool = require('../db/pool');
 const { optionalAuth } = require('../middleware/auth');
 const { fallbackAssist, normalizeLang, firstSentence } = require('../services/aiFallback');
+const { getConfiguredModel, createChat } = require('../services/openaiCompat');
 
 const router = express.Router();
 
-const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const MODEL = getConfiguredModel();
 const LLM_TIMEOUT_MS = 14000;
 
 function llmEnabled() {
@@ -113,7 +114,7 @@ async function completeWithLlm({ message, intent, language, context }) {
   const client = getClient();
   if (!client) return null;
   const compact = compactContext(context);
-  const completion = await client.chat.completions.create({
+  const completion = await createChat(client, {
     model: MODEL,
     temperature: 0.3,
     max_tokens: intent === 'alert_hint' ? 80 : 180,

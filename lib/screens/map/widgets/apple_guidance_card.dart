@@ -49,6 +49,13 @@ IconData mapsTurnIcon(NavStep? step) {
       if (step.modifier.contains('right')) return Icons.fork_right;
       return Icons.arrow_upward_rounded;
     default:
+      // A "keep left/right" read from the lanes: the arrow must say the same.
+      if (step.modifier.isEmpty || step.modifier == 'straight') {
+        if (step.maneuverIt == 'Tieni la sinistra') {
+          return Icons.turn_slight_left;
+        }
+        if (step.maneuverIt == 'Tieni la destra') return Icons.turn_slight_right;
+      }
       // turn, end of road, continue, new name, use lane…: follow the modifier.
       return turnArrowIcon(step.modifier);
   }
@@ -194,7 +201,7 @@ class AppleGuidanceCard extends StatelessWidget {
                       ),
                       Text(
                         instruction,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
                           fontSize: 12.5,

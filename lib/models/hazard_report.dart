@@ -86,6 +86,22 @@ class HazardReport {
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 
+  HazardReport withDistance(double meters) => HazardReport(
+        id: id,
+        type: type,
+        lat: lat,
+        lon: lon,
+        heading: heading,
+        note: note,
+        createdAt: createdAt,
+        expiresAt: expiresAt,
+        confirmCount: confirmCount,
+        denyCount: denyCount,
+        author: author,
+        source: source,
+        distanceMeters: meters,
+      );
+
   bool get hiddenByVotes =>
       denyCount >= 3 || (denyCount >= 2 && denyCount > confirmCount);
 

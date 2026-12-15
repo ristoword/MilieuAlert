@@ -445,6 +445,38 @@ int? snapLegalLimitKmh(double kmh) {
   return best;
 }
 
+final Expando<(List<LatLng>, List<LatLng>)> _signalCache = Expando();
+
+/// One traffic light per junction. OSM maps a node for every lane, tram track
+/// and crossing, which piles up icons over the route and the car.
+List<LatLng> junctionSignals(
+  List<LatLng> signals,
+  List<LatLng> route, {
+  double maxOffsetMeters = 30,
+  double groupMeters = 60,
+}) {
+  if (signals.isEmpty || route.length < 2) return const [];
+  final cached = _signalCache[signals];
+  if (cached != null && identical(cached.$1, route)) return cached.$2;
+  final cum = RouteMetrics.build(route, const []).cum;
+  final onRoute = <({double along, LatLng point})>[];
+  for (final s in signals) {
+    final snap = projectOntoPolyline(s.latitude, s.longitude, route, cum);
+    if (snap == null || snap.offsetMeters > maxOffsetMeters) continue;
+    onRoute.add((along: snap.alongMeters, point: s));
+  }
+  onRoute.sort((a, b) => a.along.compareTo(b.along));
+  final out = <LatLng>[];
+  var groupStart = double.negativeInfinity;
+  for (final s in onRoute) {
+    if (s.along - groupStart <= groupMeters) continue;
+    groupStart = s.along;
+    out.add(s.point);
+  }
+  _signalCache[signals] = (route, out);
+  return out;
+}
+
 final Expando<(List<LatLng>, List<({double along, int maxspeed})>)>
     _limitCache = Expando();
 
@@ -455,13 +487,31 @@ List<({double along, int maxspeed})> _limitsOnRoute(
 ) {
   final cached = _limitCache[limits];
   if (cached != null && identical(cached.$1, route)) return cached.$2;
-  final out = <({double along, int maxspeed})>[];
+  final found = <({double along, int maxspeed, double offset})>[];
   for (final p in limits) {
     final snap = projectOntoPolyline(p.lat, p.lon, route, cum);
     // Only limits mapped on the driven road: a point 90 m away is usually a
     // side street or parking lane with a different limit (e.g. a stray 15).
     if (snap == null || snap.offsetMeters > 30) continue;
-    out.add((along: snap.alongMeters, maxspeed: p.maxspeed));
+    found.add((
+      along: snap.alongMeters,
+      maxspeed: p.maxspeed,
+      offset: snap.offsetMeters,
+    ));
+  }
+  found.sort((a, b) => a.along.compareTo(b.along));
+  final out = <({double along, int maxspeed})>[];
+  for (var i = 0; i < found.length; i++) {
+    final p = found[i];
+    // A single different value beside the road, between two equal ones, is a
+    // side street: the sign must not flash 30 in the middle of a 50 road.
+    final stray = i > 0 &&
+        i < found.length - 1 &&
+        p.offset > 12 &&
+        found[i - 1].maxspeed == found[i + 1].maxspeed &&
+        found[i - 1].maxspeed != p.maxspeed &&
+        found[i + 1].along - found[i - 1].along < 500;
+    if (!stray) out.add((along: p.along, maxspeed: p.maxspeed));
   }
   _limitCache[limits] = (route, out);
   return out;

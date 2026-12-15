@@ -26,7 +26,8 @@ EcoEntry confronta il veicolo (Euro 2, Euro 3, Euro 4, Euro 5 e carburante) con 
 Cosa fa
 • Navigazione turn-by-turn con voce
 • Avvisi geofence prima di entrare in una zona a basse emissioni (anche con GPS in background durante la guida)
-• Autovelox e flitsers sul tratto rimasto; segnalazioni community di autovelox/incidenti
+• Autovelox e flitsers sul tratto rimasto
+• Segnalazioni tra conducenti (autovelox, incidenti, code), gratuite
 • Copertura orientata a città cercate dai conducenti: Amsterdam, Rotterdam, Utrecht, Antwerpen, Bruxelles, Milano Area B, Paris ZFE, London ULEZ
 • Account facoltativo per salvare veicolo e preferenze
 
