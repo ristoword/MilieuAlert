@@ -248,6 +248,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Deletes the account on the server and signs out. Returns null on success,
+  /// otherwise an error message.
+  Future<String?> deleteAccount(String password) async {
+    try {
+      await _dio.delete(
+        '/api/users/me',
+        data: {'password': password},
+        options: _authOptions(),
+      );
+      await logout();
+      return null;
+    } on DioException catch (e) {
+      return _extractError(e);
+    } catch (e) {
+      return 'Unexpected error: $e';
+    }
+  }
+
   Future<void> logout() async {
     await _prefs.remove('auth_token');
     await _prefs.remove('user_email');
@@ -279,6 +297,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String country,
     required String preferredLanguage,
     String? password,
+    String? currentPassword,
     Map<String, dynamic>? vehicle,
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -315,6 +334,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         'country': country,
         'preferred_language': lang,
         if (password != null && password.isNotEmpty) 'password': password,
+        if (currentPassword != null && currentPassword.isNotEmpty)
+          'current_password': currentPassword,
         if (vehicle != null) 'vehicle': vehicle,
       };
 

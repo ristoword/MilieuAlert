@@ -122,6 +122,8 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many attempts, try again later' },
 });
+app.use('/api/admin', authLimiter);
+app.use('/api/billing/grant', authLimiter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth', authRoutes);

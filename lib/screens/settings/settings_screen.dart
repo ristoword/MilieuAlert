@@ -15,6 +15,7 @@ import '../../core/widgets/paywall.dart';
 import '../../providers/entitlement_provider.dart';
 import '../../providers/push_provider.dart';
 import '../../l10n/hazard_strings.dart';
+import '../../l10n/account_strings.dart';
 import '../map/widgets/ai_assist_sheet.dart';
 import '../map/widgets/mapbox_drive_map.dart' show mapboxAvailable;
 
@@ -140,9 +141,108 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  /// Asks for the account password; returns null if cancelled.
+  Future<String?> _askPassword(String title, String body, String action) {
+    final ctrl = TextEditingController();
+    final s = AccountStrings.of(context);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(body),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              obscureText: true,
+              autofocus: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: s.passwordLabel,
+                border: const OutlineInputBorder(),
+              ),
+              onSubmitted: (v) => Navigator.of(ctx).pop(v),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteAccount() async {
+    final s = AccountStrings.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.deleteTitle),
+        content: Text(s.deleteBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.continueLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final password = await _askPassword(
+      s.deleteConfirmTitle,
+      s.deleteConfirmBody,
+      s.deleteAction,
+    );
+    if (password == null || password.isEmpty || !mounted) return;
+    final err = await ref.read(authProvider.notifier).deleteAccount(password);
+    if (!mounted) return;
+    if (err == null) {
+      context.go('/auth');
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final authNow = ref.read(authProvider);
+    final emailChanging = _emailCtrl.text.trim().toLowerCase() !=
+        (authNow.email ?? '').trim().toLowerCase();
+    final passwordChanging = _passwordCtrl.text.isNotEmpty;
+    String? currentPassword;
+    if (emailChanging || passwordChanging) {
+      currentPassword = await _askPassword(
+        AccountStrings.of(context).currentPasswordTitle,
+        AccountStrings.of(context).currentPasswordBody,
+        AccountStrings.of(context).confirm,
+      );
+      if (currentPassword == null || currentPassword.isEmpty) return;
+    }
 
     setState(() => _saving = true);
     final vehicle = Vehicle(
@@ -164,6 +264,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           country: _country,
           preferredLanguage: _language,
           password: _passwordCtrl.text,
+          currentPassword: currentPassword,
           vehicle: vehicle.toJson(),
         );
 
@@ -616,6 +717,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                   icon: const Icon(Icons.logout),
                   label: Text(l10n.signOut),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: _deleteAccount,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined),
+                  label: Text(AccountStrings.of(context).deleteTitle),
                 ),
               ),
               const SizedBox(height: 12),

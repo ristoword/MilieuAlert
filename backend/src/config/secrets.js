@@ -1,12 +1,15 @@
 const crypto = require('crypto');
 
 const FALLBACK = 'fallback-secret-change-me';
-const JWT_SECRET = process.env.JWT_SECRET || FALLBACK;
+let JWT_SECRET = process.env.JWT_SECRET || FALLBACK;
 
 if (JWT_SECRET === FALLBACK && process.env.NODE_ENV === 'production') {
-  // Do not crash the live API, but make the misconfiguration impossible to miss.
+  // Never sign with the public default in production: use a random per-process
+  // secret instead. The API stays up, nobody can forge tokens; users just have
+  // to log in again after each restart until JWT_SECRET is set on Railway.
+  JWT_SECRET = crypto.randomBytes(48).toString('hex');
   console.error(
-    '[SECURITY] JWT_SECRET is not set: tokens are signed with a public default. Set JWT_SECRET on Railway now.'
+    '[SECURITY] JWT_SECRET is not set: using a temporary random secret (logins reset on every restart). Set JWT_SECRET on Railway now.'
   );
 }
 
