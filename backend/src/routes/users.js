@@ -102,6 +102,26 @@ async function updateProfileHandler(req, res) {
       return res.status(404).json({ error: 'User not found' });
     }
 
+    // Changing email or password needs the current password (a stolen token alone
+    // must not be enough to take over the account).
+    const emailChanging =
+      typeof email === 'string' &&
+      email.trim() &&
+      email.trim().toLowerCase() !== String(current.rows[0].email).toLowerCase();
+    const passwordChanging = typeof password === 'string' && password.length > 0;
+    if (emailChanging || passwordChanging) {
+      const supplied = req.body && req.body.current_password;
+      const okPwd =
+        typeof supplied === 'string' &&
+        supplied.length > 0 &&
+        (await bcrypt.compare(supplied, current.rows[0].password_hash));
+      if (!okPwd) {
+        return res
+          .status(403)
+          .json({ error: 'Current password is required', code: 'current_password_required' });
+      }
+    }
+
     let nextEmail = current.rows[0].email;
     if (typeof email === 'string' && email.trim()) {
       const normalized = email.trim().toLowerCase();
@@ -176,6 +196,48 @@ async function updateProfileHandler(req, res) {
   }
 }
 
+/**
+ * Permanently delete the signed-in account and its personal data.
+ * Body: { password }. Vehicles, push tokens etc. cascade; AI chat text,
+ * trip logs and hazard reports/comments (which only SET NULL) are removed explicitly.
+ */
+async function deleteAccountHandler(req, res) {
+  const client = await pool.connect();
+  try {
+    const password = req.body && req.body.password;
+    const found = await client.query('SELECT id, password_hash FROM users WHERE id = $1', [
+      req.user.id,
+    ]);
+    if (found.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const ok =
+      typeof password === 'string' &&
+      password.length > 0 &&
+      (await bcrypt.compare(password, found.rows[0].password_hash));
+    if (!ok) {
+      return res.status(403).json({ error: 'Wrong password', code: 'wrong_password' });
+    }
+    await client.query('BEGIN');
+    await client.query('DELETE FROM ai_conversations WHERE user_id = $1', [req.user.id]);
+    await client.query('DELETE FROM trip_logs WHERE user_id = $1', [req.user.id]);
+    await client.query('DELETE FROM hazard_comments WHERE user_id = $1', [req.user.id]);
+    await client.query('DELETE FROM hazard_reports WHERE user_id = $1', [req.user.id]);
+    await client.query('DELETE FROM users WHERE id = $1', [req.user.id]);
+    await client.query('COMMIT');
+    return res.json({ deleted: true });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('Delete account error:', err);
+    return res.status(500).json({ error: 'Could not delete account' });
+  } finally {
+    client.release();
+  }
+}
+
+router.delete('/me', authenticateToken, deleteAccountHandler);
 router.get('/profile', authenticateToken, getProfileHandler);
 router.put('/profile', authenticateToken, updateProfileHandler);
 router.patch('/profile', authenticateToken, updateProfileHandler);

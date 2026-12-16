@@ -149,15 +149,21 @@ router.post('/play', authenticateToken, async (req, res) => {
   }
 });
 
-router.post('/redeem', authenticateToken, async (req, res) => {
+const redeemLimiter = require('express-rate-limit')({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many attempts, try again later' },
+});
+
+router.post('/redeem', redeemLimiter, authenticateToken, async (req, res) => {
   try {
     const code = String(req.body?.code || '').trim();
     if (!code) return res.status(400).json({ error: 'Code required' });
     const allowed = redeemCodes();
-    const adminKey = process.env.BILLING_ADMIN_KEY || '';
-    const ok =
-      (allowed.size > 0 && allowed.has(code)) ||
-      (adminKey && safeEqual(code, adminKey));
+    // The admin key must never double as a promo code.
+    const ok = allowed.size > 0 && allowed.has(code);
     if (!ok) {
       return res.status(403).json({ error: 'Invalid code' });
     }
